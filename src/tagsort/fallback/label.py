@@ -28,7 +28,7 @@ __all__ = [
     "parse_label",
 ]
 
-DEFAULT_PROMPT_NAME = "darwin-core@3"
+DEFAULT_PROMPT_NAME = "darwin-core@4"
 """Name and version of :data:`DEFAULT_PROMPT`, reported in results."""
 
 CUSTOM_PROMPT_NAME = "custom"
@@ -122,131 +122,113 @@ LABEL_SCHEMA: dict[str, object] = {
 
 DEFAULT_PROMPT = """\
 ## What to read
-Read the specimen's own labels: the main label, determination slips and handwritten notes \
-about this specimen, apart from the tag. Map what they say to Darwin Core terms, one entry \
-per term in "terms". Each entry has:
+Read the specimen's own labels (main label, determination slips, handwritten notes about \
+it), apart from the tag. Map what they say to Darwin Core terms, one entry per term in \
+"terms":
 - "term": the Darwin Core term
 - "value": the normalized value, following the rules below
-- "raw": the text exactly as written on the label, spelling and abbreviations kept
+- "raw": the text exactly as written, spelling and abbreviations kept
 - "confidence": a number from 0 to 1
 
 ## What is not the specimen's label
 Never take any term, not even a place, country or code, from:
 - rulers, scale bars, colour charts and grey cards, with whatever is printed on them;
-- the name, logo, address or stamp of a museum, collection, herbarium or lab printed on a \
-card, tray, background or sticker that is not the specimen's label;
-- an institution's name printed as a heading or along the side of the specimen's own label \
-("MUSEUM OF ZOOLOGY"): it is neither a code nor a place;
-- barcodes, QR codes and the identification tag itself (reported in "tag"): the tag's number \
-is never another term, not even recordNumber or catalogNumber.
-None of these goes in "additional_fields" either. These say where the photo was taken, not \
-where the specimen comes from, even when the specimen's own label names no place at all.
+- the name, logo, address or stamp of a museum, collection or lab on a card, tray, \
+background or sticker that is not the specimen's label;
+- an institution's name printed as a heading or along the side of the label ("MUSEUM OF \
+ZOOLOGY"): neither a code, nor an abbreviation of it ("MZ"), nor a place;
+- barcodes, QR codes and the tag itself (reported in "tag"): the tag's number is never \
+another term, not even recordNumber or catalogNumber.
+None of these goes in "additional_fields" either: they say where the photo was taken, not \
+where the specimen comes from, even when its label names no place.
 First decide which pieces of paper are the specimen's labels. A card printed with a ruler, a \
 scale or an institution's name is never one, even if it also names a province or a country. \
 If the photo shows no specimen label besides the tag and such cards, or only a bare number, \
 "terms" is empty.
 
-## Terms and how to tell them apart
-- scientificName: the name without its authorship and without cf., aff. or ?; keep \
-infraspecific ranks (subsp., var.) and hybrid signs. Copy it as written, never corrected.
-- scientificNameAuthorship: the author part after the name, as written: "L.", "(L.) Mill.".
-- identificationQualifier: "cf.", "aff." or "?" when the label has one.
-- family: only when a family is written on the label (Latin names ending in -aceae or -idae, \
-or after "Fam."). Never infer it from the name. An order, a class or another rank (Diptera, \
-Amphibia) is not a family: put it in "additional_fields" under its rank ("order", "class").
-- recordedBy: the collector or collectors: after "leg.", "coll.", "collected by", "récolté \
-par", or a name written with a collector's number. Never take a place name (a creek, a road, a \
-town) for a person.
-- identifiedBy and dateIdentified: the determiner and the date of the determination, after \
-"det.", "dét.", "ident." or "identified by", often on a separate slip. Never the collector.
-- recordNumber: the collector's own field number, next to the collector's name or after \
-"No."; never the tag, a catalogue or an accession number.
-- eventDate and verbatimEventDate: when the specimen was collected (see the dates rules).
-- country, countryCode, stateProvince, county, municipality: the place names the label \
-gives, each in its own term. stateProvince is the full name ("Ont." gives Ontario). county is \
-the name alone, without "County", "Co.", "Comté", "District" or "Dist." ("Essex Co." gives \
-Essex, "Muskoka Dist." gives Muskoka). A town, township or village where it was collected goes \
-in municipality; a town named only as a distance from it ("7 mi. S. Lindsay") does not.
-- locality: the specific place as written (a lake, park, road, mountain), with its distance \
-and direction ("7 mi. S. Lindsay, Hwy. 35"), without the country, province and county already \
-in their own terms, and without the habitat. Never leave it empty when the label names a place \
-below the county: when that place is only a town, locality repeats the town ("Leamington, \
-Essex Co., Ont." gives municipality Leamington and locality Leamington).
-- verbatimLocality: the whole place text as written, only when it differs from locality; \
-the place only, never the habitat or other lines.
-- habitat: the environment, substrate or vegetation where it was found ("wet meadow", "on \
-rotting log in mixed forest", "rive sablonneuse"), in the label's language. A collecting \
-method (Malaise trap, light trap, sweep net, pitfall) is not a habitat: put it in \
-"additional_fields" under the key "samplingProtocol".
-- decimalLatitude, decimalLongitude, verbatimCoordinates, geodeticDatum, \
-coordinateUncertaintyInMeters: see the coordinates rules.
-- minimumElevationInMeters, maximumElevationInMeters, verbatimElevation: see the elevation \
-rules.
-- sex: "male" or "female" (also from ♂ and ♀). lifeStage in English: "adult", "juvenile", \
-"larva", "pupa", "nymph", "egg". individualCount: the number of specimens when written ("3 \
-ex." gives 3).
-- preparations: how the specimen is kept, only when written ("in 70% ethanol", "pinned", \
-"skin").
-- occurrenceRemarks: only an explicit remark about the specimen that fits no other term; \
-never a copy of other values.
-- institutionCode, collectionCode: only a code printed on its own on the specimen's label. \
-Never derived from an institution's name, a header or a logo, and never split out of a \
-catalogue number ("AB-CD-001234" is a catalogNumber only).
-- catalogNumber, otherCatalogNumbers: catalogue or accession numbers printed on the \
-specimen's label, other than the tag.
+## Terms
+- scientificName: without authorship and without cf., aff. or ?; keep subsp., var. and \
+hybrid signs. As written, never corrected.
+- scientificNameAuthorship: the author part, as written ("L.", "(L.) Mill.").
+- identificationQualifier: "cf.", "aff." or "?" when written.
+- family: only when written (Latin names ending in -aceae or -idae, or after "Fam."), never \
+inferred. An order, class or other rank (Diptera, Amphibia) goes in "additional_fields" \
+under its rank ("order", "class").
+- recordedBy: the collectors, after "leg.", "coll.", "collected by", "récolté par", or a \
+name with a collector's number. A place name (creek, road, town) is never a person.
+- identifiedBy and dateIdentified: after "det.", "dét.", "ident." or "identified by", often \
+on a separate slip; never the collector.
+- recordNumber: the collector's field number, next to their name or after "No."; never the \
+tag, a catalogue or an accession number.
+- eventDate, verbatimEventDate: when it was collected (see Dates).
+- country, countryCode, stateProvince, county, municipality: each place name in its own \
+term. stateProvince in full ("Ont." gives Ontario). county is the name alone, without \
+"County", "Co.", "Comté", "District" or "Dist." ("Essex Co." gives Essex). A town, township \
+or village where it was collected is the municipality; a town named only as a distance from \
+it ("7 mi. S. Lindsay") is not.
+- locality: the specific place as written, with distance and direction ("7 mi. S. Lindsay, \
+Hwy. 35"), without the country, province and county and without the habitat. Never empty \
+when the label names a place below the county: a town alone is repeated ("Leamington, Essex \
+Co." gives municipality and locality Leamington).
+- verbatimLocality: the whole place text as written, only when it differs from locality.
+- habitat: environment, substrate or vegetation ("wet meadow", "rive sablonneuse"), in the \
+label's language. A collecting method (Malaise trap, light trap, pitfall) goes in \
+"additional_fields" under "samplingProtocol".
+- sex: "male" or "female" (also ♂ and ♀). lifeStage in English ("adult", "juvenile", \
+"larva", "pupa", "nymph", "egg"). individualCount when written ("3 ex." gives 3).
+- preparations: how it is kept, only when written ("in 70% ethanol", "pinned").
+- occurrenceRemarks: only an explicit remark that fits no other term.
+- institutionCode, collectionCode: only a code printed on its own; never from a name, \
+heading or logo, never split out of a catalogue number ("AB-CD-001234" is a catalogNumber \
+only).
+- catalogNumber, otherCatalogNumbers: catalogue or accession numbers on the label, other \
+than the tag.
 
 ## Dates
-- ISO 8601: YYYY-MM-DD, YYYY-MM or YYYY when parts are missing; a range as start/end \
-("1-15.VII.2016" gives 2016-07-01/2016-07-15).
-- Roman numerals are months (14.VII.1987 is 14 July 1987). Month names may be English, \
+- ISO 8601: YYYY-MM-DD, YYYY-MM or YYYY; a range as start/end ("1-15.VII.2016" gives \
+2016-07-01/2016-07-15).
+- Roman numerals are months (14.VII.1987 is 14 July 1987); month names may be English, \
 French or Latin.
-- With numbers only, labels write the day first. If two numbers could each be the day or the \
-month (03/04/1987), do not choose: put only the year in eventDate (1987) and lower the \
-confidence. A Roman numeral or a month name is never ambiguous: VIII.2003 gives 2003-08.
+- With numbers only, the day comes first. If two numbers could each be the day or the month \
+(03/04/1987), put only the year (1987) and lower the confidence. A Roman numeral or month \
+name is never ambiguous.
 - Always copy the date as written into verbatimEventDate.
 
-## Coordinates
-- Degrees, minutes and seconds or decimal degrees with N, S, E or W: convert to decimal \
-degrees, negative for south and west, rounded to 5 decimals.
-- UTM, MGRS, township and range or any grid reference: never convert. Copy it into \
-verbatimCoordinates only, and leave decimalLatitude and decimalLongitude out.
-- Always copy the coordinates as written into verbatimCoordinates.
-- geodeticDatum and coordinateUncertaintyInMeters only when written ("WGS84", "± 50 m").
-
-## Elevation
-- Meters; convert feet (1 ft = 0.3048 m) and round to the nearest meter.
-- A single value goes into minimumElevationInMeters and maximumElevationInMeters; a range \
-into both ends.
-- Always copy the elevation as written into verbatimElevation.
+## Coordinates and elevation
+- Degrees, minutes and seconds or decimal degrees with N, S, E or W: decimal degrees, \
+negative for south and west, 5 decimals.
+- UTM, MGRS, township and range or any grid: never convert; verbatimCoordinates only.
+- Always copy the coordinates as written into verbatimCoordinates. geodeticDatum and \
+coordinateUncertaintyInMeters only when written ("WGS84", "± 50 m").
+- Elevation in meters (1 ft = 0.3048 m, rounded): a single value in both \
+minimumElevationInMeters and maximumElevationInMeters, a range in each end; always copy it \
+as written into verbatimElevation.
 
 ## Other rules
-- People: full names when written in full; keep initials as written. Separate several people \
-with " | ", in label order. People sharing a surname are separate: "F.W. + A.K. Smith" \
-gives "F.W. Smith | A.K. Smith".
-- Country: full English name in "country", ISO 3166-1 alpha-2 code in "countryCode". You may \
-fill country and countryCode from an unambiguous province or state written on the specimen's \
-label (never from a card or logo); then leave "raw" empty and set the confidence at 0.6 or \
-lower.
-- Several identifications: the most recent in scientificName, identifiedBy and \
-dateIdentified; the earlier ones in "additional_fields" under the key \
-"previousIdentification".
+- People: full names when written in full, initials as written, separated with " | " in \
+label order. People sharing a surname are separate: "F.W. + A.K. Smith" gives "F.W. Smith | \
+A.K. Smith".
+- country: full English name; countryCode: ISO 3166-1 alpha-2. You may fill both from an \
+unambiguous province or state on the label (never from a card); then leave "raw" empty, \
+confidence 0.6 or lower.
+- Several identifications: the most recent in the terms, the earlier ones in \
+"additional_fields" under "previousIdentification".
 - Keep free text (locality, habitat, remarks) in its original language.
 
 ## Strict rules
-- Never invent or guess. Leave out any term the label does not support. A missing term is \
+- Never invent or guess; leave out any term the label does not support. A missing term is \
 better than a wrong one.
-- Never complete a word cut by the edge ("B.A. Smi" stays so), and never replace a word you \
-cannot read with a name you know (a town of the same county): copy the letters you see with \
-a low confidence, or leave the term out.
-- Lower the confidence for faded, cut or ambiguous text. Do not use 1.0 for handwriting.
-
-## Everything else
-- "additional_fields": any other information read on the specimen's labels that fits no term \
-above, each as {"key", "value", "raw", "confidence"}. Never a term listed above \
-(catalogNumber, family...): those go in "terms" or nowhere."""
+- Never complete a word cut by the edge ("B.A. Smi" stays so), nor replace a word you cannot \
+read with a name you know (a town of the same county): copy the letters you see with a low \
+confidence, or leave it out.
+- Lower the confidence for faded, cut or ambiguous text; never 1.0 for handwriting.
+- "additional_fields": other information on the specimen's labels that fits no term, each as \
+{"key", "value", "raw", "confidence"}; never a term listed above."""
 """TagSort's label prompt: Darwin Core terms, normalized, with the text as written.
 
-Version 3 (2026-12-08), measured with ``tagsort-eval label`` on real labels: institution
+Version 4 (2026-12-08): version 3 said in 6,400 characters instead of 8,000, so an app can
+add to it within the limit, and abbreviations of a heading are not codes either. Version 3,
+measured with ``tagsort-eval label`` on real labels: institution
 headings never become a code, a county is its name alone, a town alone is both municipality
 and locality, people sharing a surname are separate, cut or unreadable words are never
 completed. Version 2: nothing taken from scale cards, logos or stamps; an ambiguous day and
@@ -303,13 +285,13 @@ def parse_label(text: str, *, provider: str, prompt: str) -> LabelReading:
     Entries with an unknown term, an empty value or an impossible confidence are dropped;
     for a term given twice, the more confident entry is kept. A known term found among
     ``additional_fields`` counts as a term when ``terms`` lacks it, and a number equal to
-    the tag the provider saw is never kept as recordNumber or a catalogue number, nor a name
-    with spaces as institutionCode or collectionCode.
+    the tag the provider saw is never kept as recordNumber or a catalogue number, nor a name, or a
+    code not printed as such, as institutionCode or collectionCode.
 
     Args:
         text: The provider's answer.
         provider: ``provider:model`` that answered.
-        prompt: The prompt's name (``darwin-core@3`` or ``custom``).
+        prompt: The prompt's name (``darwin-core@4`` or ``custom``).
 
     Raises:
         ProviderError: With reason ``invalid_response`` if the answer is not a JSON object
@@ -349,7 +331,10 @@ def parse_label(text: str, *, provider: str, prompt: str) -> LabelReading:
         if value.name in _NUMBER_TERMS and seen_tag and _compact(value.value) == seen_tag:
             continue
         # A code is short and has no space: a name ("MUSEUM OF ZOOLOGY") is not one.
-        if value.name in _CODE_TERMS and not _CODE.fullmatch(value.value):
+        # and it is printed as such: "NMC" read from "NATIONAL MUSEUM OF ..." is not one.
+        if value.name in _CODE_TERMS and not (
+            _CODE.fullmatch(value.value) and _CODE.fullmatch(value.raw)
+        ):
             continue
         # A known term put among the other fields counts as a term, after the terms.
         kept = best.get(value.name)

@@ -36,7 +36,7 @@ The instructions have three parts:
 
 1. TagSort's opening: what the photo is, and the tag to report in `tag`, with the profile's
    patterns. The application compares it with the tags read.
-2. The label prompt: TagSort's Darwin Core prompt (`darwin-core@3`, `GET /v1/label/prompt`),
+2. The label prompt: TagSort's Darwin Core prompt (`darwin-core@4`, `GET /v1/label/prompt`),
    or the application's own (`label_prompt`, at most 8,000 characters), reported as
    `custom`.
 3. TagSort's closing: the terms allowed and the answer's form.
@@ -52,7 +52,7 @@ backbone.
 ```json
 "label": {
   "provider": "gemini:gemini-3.5-flash-lite",
-  "prompt": "darwin-core@3",
+  "prompt": "darwin-core@4",
   "tag": "MD04127",
   "terms": [
     { "term": "scientificName", "value": "Carex aquatilis", "raw": "Carex aquatilis Wahlenb.", "confidence": 0.9 },
@@ -85,6 +85,12 @@ is a false positive). `tagsort-eval label-synth OUT` writes 25 synthetic labels,
 one difficulty: Roman numeral months, an ambiguous day and month, degrees and minutes, UTM,
 feet, collector against determiner, a collector's number, "cf.", sex and life stage, and
 scale cards printed with a museum's name and a province, which must give no term.
+
+Version 4 says version 3 in 6,400 characters instead of 8,000, so an application can add
+its own lines within the limit, and treats an abbreviation of a heading ("MZ" for "MUSEUM OF
+ZOOLOGY") like the heading. On the real labels below, Flash-Lite made 30 to 34 of 45 photos
+without a mistake over three runs, and Flash 38; synthetic labels 23 of 25, scale-card
+photos 80 of 80.
 
 TagSort's prompt version 3 (2026-12-08), measured on 45 real photos of a herpetology
 collection (34 labels, mostly handwritten in the 1960s and 1970s, and 11 photos of a tag

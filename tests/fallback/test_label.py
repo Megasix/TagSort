@@ -157,8 +157,9 @@ def test_an_institutions_name_is_not_a_code() -> None:
     reading = parse(
         answer(
             terms=[
-                entry("institutionCode", "MUSEUM OF ZOOLOGY"),
-                entry("collectionCode", "HERP"),
+                entry("institutionCode", "MUSEUM OF ZOOLOGY", "MUSEUM OF ZOOLOGY"),
+                entry("institutionCode", "MZ", "MUSEUM OF ZOOLOGY", 0.9),
+                entry("collectionCode", "HERP", "HERP"),
             ]
         )
     )
