@@ -326,7 +326,7 @@ class LabelReading:
 
     Attributes:
         provider: ``provider:model`` that answered, or that was asked when it failed.
-        prompt: ``darwin-core@3`` for TagSort's prompt, ``custom`` for the app's own.
+        prompt: ``darwin-core@4`` for TagSort's prompt, ``custom`` for the app's own.
         tag: The tag text the provider saw on the label, for the app to compare with the
             tags read; empty when it saw none.
         terms: Darwin Core terms read, at most one per term.
