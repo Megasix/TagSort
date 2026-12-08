@@ -17,6 +17,7 @@ positive (returned, not expected), missed (expected, not returned). Answers are 
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import json
 import math
@@ -29,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from tagsort.errors import TagSortError
-from tagsort.fallback.label import LABEL_TERMS
+from tagsort.fallback.label import DEFAULT_PROMPT, LABEL_TERMS
 from tagsort.pipeline.reader import Reader
 
 __all__ = [
@@ -53,6 +54,21 @@ _NUMBER_TOLERANCE = {
     "individualCount": 0.0,
 }
 _PEOPLE = frozenset({"recordedBy", "identifiedBy"})
+# Text copied from the label: punctuation and spacing vary with the reader ("Hwy. 35" and
+# "Hwy 35"), so these compare on letters and digits, and allow a small slip.
+_FREE_TEXT = frozenset(
+    {
+        "locality",
+        "verbatimLocality",
+        "habitat",
+        "preparations",
+        "occurrenceRemarks",
+        "verbatimEventDate",
+        "verbatimCoordinates",
+        "verbatimElevation",
+    }
+)
+_FREE_TEXT_RATIO = 0.9
 
 
 @dataclass(frozen=True)
@@ -104,8 +120,12 @@ def _text(value: str) -> str:
     return text.strip(" .,;:")
 
 
+def _letters(value: str) -> str:
+    return "".join(char for char in _text(value) if char.isalnum())
+
+
 def _people(value: str) -> list[frozenset[str]]:
-    people = re.split(r"\s*(?:\||&|;|,| and | et )\s*", value)
+    people = re.split(r"\s*(?:\||&|\+|;|,| and | et )\s*", value)
     return [
         frozenset(token for token in re.split(r"[\s.]+", _text(person)) if token)
         for person in people
@@ -125,6 +145,9 @@ def same_value(term: str, expected: str, got: str) -> bool:
         return sorted(_people(expected), key=sorted) == sorted(_people(got), key=sorted)
     if term == "countryCode":
         return expected.strip().upper() == got.strip().upper()
+    if term in _FREE_TEXT:
+        want, read = _letters(expected), _letters(got)
+        return want == read or difflib.SequenceMatcher(None, want, read).ratio() >= _FREE_TEXT_RATIO
     return _text(expected) == _text(got)
 
 
@@ -204,7 +227,8 @@ def score_label(case: LabelCase, returned: dict[str, str]) -> CaseResult:
 
 
 def _cache_key(image: Path, prompt: str | None) -> str:
-    digest = hashlib.sha256((prompt or "").encode()).hexdigest()[:10]
+    # TagSort's own prompt by its text, so a new version is asked again.
+    digest = hashlib.sha256((prompt or DEFAULT_PROMPT).encode()).hexdigest()[:10]
     return f"{image.name}.{digest}.json"
 
 

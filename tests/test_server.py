@@ -432,7 +432,7 @@ def test_read_with_the_label_keeps_the_tags_and_adds_the_transcription() -> None
     assert body["label"]["terms"] == [
         {"term": "habitat", "value": "wet meadow", "raw": "Hab. wet meadow", "confidence": 0.8}
     ]
-    assert body["label"]["prompt"] == "darwin-core@2"
+    assert body["label"]["prompt"] == "darwin-core@3"
     assert body["api_usage"]["calls"] == 1
 
 
@@ -482,6 +482,6 @@ def test_label_prompt_is_served_and_long_prompts_are_refused() -> None:
         ],
         served.json(),
     )
-    assert served.json()["name"] == "darwin-core@2"
+    assert served.json()["name"] == "darwin-core@3"
     assert too_long.status_code == 400
     assert too_long.json()["error"]["code"] == "invalid_request"

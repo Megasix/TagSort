@@ -92,7 +92,7 @@ def test_label_comes_with_the_same_tags_and_its_bill(
     assert tags_of(result) == tags_of(plain)
     assert result.label is not None
     assert result.label.provider == "fake:fake-1.3"
-    assert result.label.prompt == "darwin-core@2"
+    assert result.label.prompt == "darwin-core@3"
     assert result.label.tag == "MD04127"
     assert [(v.name, v.value) for v in result.label.terms] == [("recordedBy", "J. Smith")]
     assert result.api_usage is not None

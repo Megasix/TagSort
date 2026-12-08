@@ -117,6 +117,54 @@ def test_answer_is_parsed_term_by_term_in_the_terms_order() -> None:
     assert reading.to_dict()["additional_fields"][0]["key"] == "previousIdentification"
 
 
+def test_known_terms_among_other_fields_count_as_terms() -> None:
+    reading = parse(
+        answer(
+            terms=[entry("family", "Ranidae", "Ranidae", 0.9)],
+            additional_fields=[
+                {"key": "catalogNumber", "value": "AB-001", "raw": "AB-001", "confidence": 0.9},
+                {"key": "family", "value": "Hylidae", "raw": "", "confidence": 0.95},
+                {"key": "class", "value": "Amphibia", "raw": "Amphibia", "confidence": 0.9},
+            ],
+        )
+    )
+    assert [(v.name, v.value) for v in reading.terms] == [
+        ("family", "Ranidae"),
+        ("catalogNumber", "AB-001"),
+    ]
+    assert [(v.name, v.value) for v in reading.additional] == [("class", "Amphibia")]
+
+
+def test_the_tags_own_number_is_never_another_term() -> None:
+    reading = parse(
+        answer(
+            tag="GJ-07966",
+            terms=[
+                entry("recordNumber", "GJ 07966"),
+                entry("catalogNumber", "gj07966"),
+                entry("otherCatalogNumbers", "973094"),
+                entry("locality", "GJ07966 Pond"),
+            ],
+        )
+    )
+    assert [(v.name, v.value) for v in reading.terms] == [
+        ("locality", "GJ07966 Pond"),
+        ("otherCatalogNumbers", "973094"),
+    ]
+
+
+def test_an_institutions_name_is_not_a_code() -> None:
+    reading = parse(
+        answer(
+            terms=[
+                entry("institutionCode", "MUSEUM OF ZOOLOGY"),
+                entry("collectionCode", "HERP"),
+            ]
+        )
+    )
+    assert [(v.name, v.value) for v in reading.terms] == [("collectionCode", "HERP")]
+
+
 def test_bad_entries_are_dropped_not_the_answer() -> None:
     reading = parse(
         answer(
@@ -152,3 +200,10 @@ def test_answers_off_the_schema_are_invalid(text: str) -> None:
         parse(text)
     assert caught.value.reason == "invalid_response"
     assert caught.value.provider == "fake"
+
+
+def test_default_prompt_fits_as_an_apps_own_prompt() -> None:
+    # Apps offer TagSort's prompt as a starting point and send it back as their own.
+    from tagsort.fallback.label import DEFAULT_PROMPT
+
+    assert len(DEFAULT_PROMPT) <= MAX_PROMPT_CHARS

@@ -1,0 +1,226 @@
+{
+  "name": "label-synth",
+  "provider": "gemini:gemini-3.5-flash-lite",
+  "prompt": "darwin-core@3",
+  "photos": 25,
+  "clean": 24,
+  "errors": 0,
+  "total": {
+    "correct": 215,
+    "wrong": 1,
+    "false_positive": 0,
+    "missed": 0,
+    "precision": 0.9953703703703703,
+    "recall": 0.9953703703703703
+  },
+  "by_term": {
+    "scientificName": {
+      "correct": 20,
+      "wrong": 0,
+      "false_positive": 0,
+      "missed": 0
+    },
+    "scientificNameAuthorship": {
+      "correct": 13,
+      "wrong": 0,
+      "false_positive": 0,
+      "missed": 0
+    },
+    "family": {
+      "correct": 1,
+      "wrong": 0,
+      "false_positive": 0,
+      "missed": 0
+    },
+    "identificationQualifier": {
+      "correct": 1,
+      "wrong": 0,
+      "false_positive": 0,
+      "missed": 0
+    },
+    "identifiedBy": {
+      "correct": 1,
+      "wrong": 0,
+      "false_positive": 0,
+      "missed": 0
+    },
+    "dateIdentified": {
+      "correct": 1,
+      "wrong": 0,
+      "false_positive": 0,
+      "missed": 0
+    },
+    "recordedBy": {
+      "correct": 21,
+      "wrong": 0,
+      "false_positive": 0,
+      "missed": 0
+    },
+    "recordNumber": {
+      "correct": 5,
+      "wrong": 0,
+      "false_positive": 0,
+      "missed": 0
+    },
+    "eventDate": {
+      "correct": 21,
+      "wrong": 0,
+      "false_positive": 0,
+      "missed": 0
+    },
+    "verbatimEventDate": {
+      "correct": 21,
+      "wrong": 0,
+      "false_positive": 0,
+      "missed": 0
+    },
+    "country": {
+      "correct": 20,
+      "wrong": 0,
+      "false_positive": 0,
+      "missed": 0
+    },
+    "countryCode": {
+      "correct": 20,
+      "wrong": 0,
+      "false_positive": 0,
+      "missed": 0
+    },
+    "stateProvince": {
+      "correct": 21,
+      "wrong": 0,
+      "false_positive": 0,
+      "missed": 0
+    },
+    "county": {
+      "correct": 2,
+      "wrong": 0,
+      "false_positive": 0,
+      "missed": 0
+    },
+    "municipality": {
+      "correct": 1,
+      "wrong": 0,
+      "false_positive": 0,
+      "missed": 0
+    },
+    "locality": {
+      "correct": 18,
+      "wrong": 0,
+      "false_positive": 0,
+      "missed": 0
+    },
+    "verbatimLocality": {
+      "correct": 6,
+      "wrong": 1,
+      "false_positive": 0,
+      "missed": 0
+    },
+    "decimalLatitude": {
+      "correct": 2,
+      "wrong": 0,
+      "false_positive": 0,
+      "missed": 0
+    },
+    "decimalLongitude": {
+      "correct": 2,
+      "wrong": 0,
+      "false_positive": 0,
+      "missed": 0
+    },
+    "verbatimCoordinates": {
+      "correct": 3,
+      "wrong": 0,
+      "false_positive": 0,
+      "missed": 0
+    },
+    "geodeticDatum": {
+      "correct": 1,
+      "wrong": 0,
+      "false_positive": 0,
+      "missed": 0
+    },
+    "coordinateUncertaintyInMeters": {
+      "correct": 0,
+      "wrong": 0,
+      "false_positive": 0,
+      "missed": 0
+    },
+    "minimumElevationInMeters": {
+      "correct": 2,
+      "wrong": 0,
+      "false_positive": 0,
+      "missed": 0
+    },
+    "maximumElevationInMeters": {
+      "correct": 2,
+      "wrong": 0,
+      "false_positive": 0,
+      "missed": 0
+    },
+    "verbatimElevation": {
+      "correct": 2,
+      "wrong": 0,
+      "false_positive": 0,
+      "missed": 0
+    },
+    "habitat": {
+      "correct": 4,
+      "wrong": 0,
+      "false_positive": 0,
+      "missed": 0
+    },
+    "occurrenceRemarks": {
+      "correct": 0,
+      "wrong": 0,
+      "false_positive": 0,
+      "missed": 0
+    },
+    "lifeStage": {
+      "correct": 1,
+      "wrong": 0,
+      "false_positive": 0,
+      "missed": 0
+    },
+    "sex": {
+      "correct": 1,
+      "wrong": 0,
+      "false_positive": 0,
+      "missed": 0
+    },
+    "individualCount": {
+      "correct": 1,
+      "wrong": 0,
+      "false_positive": 0,
+      "missed": 0
+    },
+    "preparations": {
+      "correct": 1,
+      "wrong": 0,
+      "false_positive": 0,
+      "missed": 0
+    },
+    "institutionCode": {
+      "correct": 0,
+      "wrong": 0,
+      "false_positive": 0,
+      "missed": 0
+    },
+    "collectionCode": {
+      "correct": 0,
+      "wrong": 0,
+      "false_positive": 0,
+      "missed": 0
+    },
+    "otherCatalogNumbers": {
+      "correct": 0,
+      "wrong": 0,
+      "false_positive": 0,
+      "missed": 0
+    }
+  },
+  "tokens": {
+    "input": 84350,
+    "output": 12184
+  }
+}

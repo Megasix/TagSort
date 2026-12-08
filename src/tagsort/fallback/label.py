@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 
 from tagsort.errors import ProviderError
 from tagsort.profile import Profile
@@ -27,7 +28,7 @@ __all__ = [
     "parse_label",
 ]
 
-DEFAULT_PROMPT_NAME = "darwin-core@2"
+DEFAULT_PROMPT_NAME = "darwin-core@3"
 """Name and version of :data:`DEFAULT_PROMPT`, reported in results."""
 
 CUSTOM_PROMPT_NAME = "custom"
@@ -134,9 +135,12 @@ Never take any term, not even a place, country or code, from:
 - rulers, scale bars, colour charts and grey cards, with whatever is printed on them;
 - the name, logo, address or stamp of a museum, collection, herbarium or lab printed on a \
 card, tray, background or sticker that is not the specimen's label;
-- barcodes, QR codes and the identification tag itself (reported in "tag").
-These say where the photo was taken, not where the specimen comes from, even when the \
-specimen's own label names no place at all.
+- an institution's name printed as a heading or along the side of the specimen's own label \
+("MUSEUM OF ZOOLOGY"): it is neither a code nor a place;
+- barcodes, QR codes and the identification tag itself (reported in "tag"): the tag's number \
+is never another term, not even recordNumber or catalogNumber.
+None of these goes in "additional_fields" either. These say where the photo was taken, not \
+where the specimen comes from, even when the specimen's own label names no place at all.
 First decide which pieces of paper are the specimen's labels. A card printed with a ruler, a \
 scale or an institution's name is never one, even if it also names a province or a country. \
 If the photo shows no specimen label besides the tag and such cards, or only a bare number, \
@@ -148,24 +152,28 @@ infraspecific ranks (subsp., var.) and hybrid signs. Copy it as written, never c
 - scientificNameAuthorship: the author part after the name, as written: "L.", "(L.) Mill.".
 - identificationQualifier: "cf.", "aff." or "?" when the label has one.
 - family: only when a family is written on the label (Latin names ending in -aceae or -idae, \
-or after "Fam."). Never infer it from the name. An order or another rank (Diptera, \
-Coleoptera) is not a family: put it in "additional_fields" under its rank ("order").
+or after "Fam."). Never infer it from the name. An order, a class or another rank (Diptera, \
+Amphibia) is not a family: put it in "additional_fields" under its rank ("order", "class").
 - recordedBy: the collector or collectors: after "leg.", "coll.", "collected by", "récolté \
-par", or a name written with a collector's number.
+par", or a name written with a collector's number. Never take a place name (a creek, a road, a \
+town) for a person.
 - identifiedBy and dateIdentified: the determiner and the date of the determination, after \
 "det.", "dét.", "ident." or "identified by", often on a separate slip. Never the collector.
 - recordNumber: the collector's own field number, next to the collector's name or after \
 "No."; never the tag, a catalogue or an accession number.
 - eventDate and verbatimEventDate: when the specimen was collected (see the dates rules).
 - country, countryCode, stateProvince, county, municipality: the place names the label \
-gives, each in its own term. A name with "County", "Co." or "Comté" goes in county; a town, \
-township or village in municipality.
-- locality: the specific place as written (a lake, park, road, mountain), without the \
-country, province and county already in their own terms, and without the habitat. Fill it \
-whenever the label names a place more specific than the county.
-- verbatimLocality: the whole place text exactly as written, only when it differs from \
-locality (for example with the province or abbreviations); the place only, never the habitat \
-or other lines.
+gives, each in its own term. stateProvince is the full name ("Ont." gives Ontario). county is \
+the name alone, without "County", "Co.", "Comté", "District" or "Dist." ("Essex Co." gives \
+Essex, "Muskoka Dist." gives Muskoka). A town, township or village where it was collected goes \
+in municipality; a town named only as a distance from it ("7 mi. S. Lindsay") does not.
+- locality: the specific place as written (a lake, park, road, mountain), with its distance \
+and direction ("7 mi. S. Lindsay, Hwy. 35"), without the country, province and county already \
+in their own terms, and without the habitat. Never leave it empty when the label names a place \
+below the county: when that place is only a town, locality repeats the town ("Leamington, \
+Essex Co., Ont." gives municipality Leamington and locality Leamington).
+- verbatimLocality: the whole place text as written, only when it differs from locality; \
+the place only, never the habitat or other lines.
 - habitat: the environment, substrate or vegetation where it was found ("wet meadow", "on \
 rotting log in mixed forest", "rive sablonneuse"), in the label's language. A collecting \
 method (Malaise trap, light trap, sweep net, pitfall) is not a habitat: put it in \
@@ -181,8 +189,9 @@ ex." gives 3).
 "skin").
 - occurrenceRemarks: only an explicit remark about the specimen that fits no other term; \
 never a copy of other values.
-- institutionCode, collectionCode: only a code printed as such on the specimen's label. \
-Never derived from an institution's name, a header or a logo.
+- institutionCode, collectionCode: only a code printed on its own on the specimen's label. \
+Never derived from an institution's name, a header or a logo, and never split out of a \
+catalogue number ("AB-CD-001234" is a catalogNumber only).
 - catalogNumber, otherCatalogNumbers: catalogue or accession numbers printed on the \
 specimen's label, other than the tag.
 
@@ -212,7 +221,8 @@ into both ends.
 
 ## Other rules
 - People: full names when written in full; keep initials as written. Separate several people \
-with " | ", in label order.
+with " | ", in label order. People sharing a surname are separate: "F.W. + A.K. Smith" \
+gives "F.W. Smith | A.K. Smith".
 - Country: full English name in "country", ISO 3166-1 alpha-2 code in "countryCode". You may \
 fill country and countryCode from an unambiguous province or state written on the specimen's \
 label (never from a card or logo); then leave "raw" empty and set the confidence at 0.6 or \
@@ -225,16 +235,23 @@ dateIdentified; the earlier ones in "additional_fields" under the key \
 ## Strict rules
 - Never invent or guess. Leave out any term the label does not support. A missing term is \
 better than a wrong one.
+- Never complete a word cut by the edge ("B.A. Smi" stays so), and never replace a word you \
+cannot read with a name you know (a town of the same county): copy the letters you see with \
+a low confidence, or leave the term out.
 - Lower the confidence for faded, cut or ambiguous text. Do not use 1.0 for handwriting.
 
 ## Everything else
 - "additional_fields": any other information read on the specimen's labels that fits no term \
-above, each as {"key", "value", "raw", "confidence"}."""
+above, each as {"key", "value", "raw", "confidence"}. Never a term listed above \
+(catalogNumber, family...): those go in "terms" or nowhere."""
 """TagSort's label prompt: Darwin Core terms, normalized, with the text as written.
 
-Version 2 (2026-12-08), measured with ``tagsort-eval label``: nothing taken from scale
-cards, logos or stamps; an ambiguous day and month gives the year only; grid coordinates
-copied, never converted; collecting methods out of habitat; locality always filled.
+Version 3 (2026-12-08), measured with ``tagsort-eval label`` on real labels: institution
+headings never become a code, a county is its name alone, a town alone is both municipality
+and locality, people sharing a surname are separate, cut or unreadable words are never
+completed. Version 2: nothing taken from scale cards, logos or stamps; an ambiguous day and
+month gives the year only; grid coordinates copied, never converted; collecting methods out
+of habitat.
 """
 
 
@@ -284,12 +301,15 @@ def parse_label(text: str, *, provider: str, prompt: str) -> LabelReading:
     """Validate a provider's JSON answer to label transcription.
 
     Entries with an unknown term, an empty value or an impossible confidence are dropped;
-    for a term given twice, the more confident entry is kept.
+    for a term given twice, the more confident entry is kept. A known term found among
+    ``additional_fields`` counts as a term when ``terms`` lacks it, and a number equal to
+    the tag the provider saw is never kept as recordNumber or a catalogue number, nor a name
+    with spaces as institutionCode or collectionCode.
 
     Args:
         text: The provider's answer.
         provider: ``provider:model`` that answered.
-        prompt: The prompt's name (``darwin-core@2`` or ``custom``).
+        prompt: The prompt's name (``darwin-core@3`` or ``custom``).
 
     Raises:
         ProviderError: With reason ``invalid_response`` if the answer is not a JSON object
@@ -313,15 +333,28 @@ def parse_label(text: str, *, provider: str, prompt: str) -> LabelReading:
             reason="invalid_response",
         ) from None
 
+    seen_tag = _compact(tag)
     best: dict[str, LabelValue] = {}
-    for raw in terms_raw:
-        value = _value(raw, "term")
-        if value is None or value.name not in LABEL_TERMS:
+    additional: list[LabelValue] = []
+    entries = [(_value(raw, "term"), True) for raw in terms_raw]
+    entries += [(_value(raw, "key"), False) for raw in additional_raw]
+    for value, is_term in entries:
+        if value is None:
             continue
+        if value.name not in LABEL_TERMS:
+            if not is_term:
+                additional.append(value)
+            continue
+        # The tag's own number is never another term (it is reported in "tag").
+        if value.name in _NUMBER_TERMS and seen_tag and _compact(value.value) == seen_tag:
+            continue
+        # A code is short and has no space: a name ("MUSEUM OF ZOOLOGY") is not one.
+        if value.name in _CODE_TERMS and not _CODE.fullmatch(value.value):
+            continue
+        # A known term put among the other fields counts as a term, after the terms.
         kept = best.get(value.name)
-        if kept is None or value.confidence > kept.confidence:
+        if kept is None or (is_term and value.confidence > kept.confidence):
             best[value.name] = value
-    additional = [value for raw in additional_raw if (value := _value(raw, "key")) is not None]
     return LabelReading(
         provider=provider,
         prompt=prompt,
@@ -330,6 +363,16 @@ def parse_label(text: str, *, provider: str, prompt: str) -> LabelReading:
         additional=tuple(additional[:MAX_ADDITIONAL]),
         raw_text=raw_text.strip()[:MAX_RAW_TEXT_CHARS],
     )
+
+
+_NUMBER_TERMS = frozenset({"recordNumber", "catalogNumber", "otherCatalogNumbers"})
+_CODE_TERMS = frozenset({"institutionCode", "collectionCode"})
+_CODE = re.compile(r"[^\s]{1,20}")
+
+
+def _compact(text: str) -> str:
+    """A number as compared with the tag: no spaces or dashes, in capitals."""
+    return re.sub(r"[\s\-_./]+", "", text).upper()
 
 
 def _value(raw: object, name_key: str) -> LabelValue | None:
