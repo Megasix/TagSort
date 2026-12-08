@@ -3,6 +3,8 @@
     tagsort-eval run DATASET --provider gemini [--model M] [--split test] [--limit N]
     tagsort-eval prelabel DATASET [--with gemini:gemini-3.5-flash-lite] [--with openai]
     tagsort-eval compare BASE.json NEW.json [--tolerance 0.01]
+    tagsort-eval label DATASET --provider gemini [--prompt FILE] [--limit N]
+    tagsort-eval label-synth OUT
 
 ``run`` reads the API key from the environment (ANTHROPIC_API_KEY, OPENAI_API_KEY,
 GEMINI_API_KEY or DEEPSEEK_API_KEY), caches answers in DATASET/predictions/ so no photo is
@@ -87,6 +89,24 @@ def main(argv: Sequence[str] | None = None) -> int:
     pre.add_argument("--overwrite", action="store_true", help="replace an existing labels.csv")
     pre.add_argument("--workers", type=int, default=8, help="photos read at the same time")
 
+    label = commands.add_parser(
+        "label", help="score label transcription against label.jsonl (docs/label.md)"
+    )
+    label.add_argument("dataset", type=Path, help="folder with photos/ and label.jsonl")
+    label.add_argument("--provider", required=True, choices=sorted(KEY_VARIABLES))
+    label.add_argument("--model", help="model instead of the provider's default")
+    label.add_argument("--prompt", type=Path, help="label prompt file instead of TagSort's")
+    label.add_argument("--limit", type=int, help="score only the first N photos")
+    label.add_argument("--force", action="store_true", help="ask again for cached photos")
+    label.add_argument("--workers", type=int, default=8, help="photos read at the same time")
+    label.add_argument("--reports", type=Path, default=DEFAULT_REPORTS, help="report folder")
+    label.add_argument("--name", help="dataset name in the report (default: folder name)")
+
+    synth = commands.add_parser(
+        "label-synth", help="write synthetic labels with their answers, for `label`"
+    )
+    synth.add_argument("out", type=Path, help="folder to write photos/ and label.jsonl into")
+
     comparison = commands.add_parser("compare", help="fail if NEW regresses against BASE")
     comparison.add_argument("base", type=Path)
     comparison.add_argument("new", type=Path)
@@ -98,10 +118,74 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _compare(args)
         if args.command == "prelabel":
             return _prelabel(args)
+        if args.command == "label":
+            return _label(args)
+        if args.command == "label-synth":
+            return _label_synth(args)
         return _run(args)
     except (TagSortError, OSError) as error:
         print(f"tagsort-eval: {error}", file=sys.stderr)
         return 2
+
+
+def _label_synth(args: argparse.Namespace) -> int:
+    from tagsort.evaluation.label_synth import make_label_set
+
+    count = make_label_set(args.out)
+    print(f"{count} synthetic labels written to {args.out}")
+    return 0
+
+
+def _label(args: argparse.Namespace) -> int:
+    from tagsort.evaluation.labels import (
+        load_label_dataset,
+        render_label_report,
+        run_label_dataset,
+    )
+    from tagsort.fallback.label import DEFAULT_PROMPT_NAME
+    from tagsort.pipeline.reader import Reader
+
+    cases = load_label_dataset(args.dataset)[: args.limit]
+    if not cases:
+        return _no_photo()
+    prompt = args.prompt.read_text(encoding="utf-8") if args.prompt else None
+    prompt_name = args.prompt.stem if args.prompt else DEFAULT_PROMPT_NAME
+    profile_path = args.dataset / "profile.json"
+    profile = (
+        Profile.from_file(profile_path)
+        if profile_path.is_file()
+        else Profile.from_dict(
+            {"schema_version": "1.0", "name": "labels", "tags_per_individual": 1, "tags": []}
+        )
+    )
+    with _provider(args.provider, args.model) as provider:
+        reader = Reader(profile, backend=provider)
+        results = run_label_dataset(
+            cases,
+            reader=reader,
+            prompt=prompt,
+            cache=args.dataset / "predictions" / f"label-{args.provider}-{provider.model}",
+            force=args.force,
+            workers=args.workers,
+            progress=lambda done, total: print(f"\r{done}/{total}", end="", file=sys.stderr),
+        )
+        print(file=sys.stderr)
+        model = provider.model
+    name = args.name or args.dataset.resolve().name
+    markdown, data = render_label_report(
+        results, name=name, provider=f"{args.provider}:{model}", prompt_name=prompt_name
+    )
+    args.reports.mkdir(parents=True, exist_ok=True)
+    stem = f"label-{name}-{args.provider}-{model}-{prompt_name}"
+    (args.reports / f"{stem}.md").write_text(markdown, encoding="utf-8")
+    (args.reports / f"{stem}.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
+    total = data["total"]
+    print(
+        f"{name}: {data['clean']}/{data['photos']} photos without mistakes; "
+        f"{total['false_positive']} false positives, {total['wrong']} wrong, "
+        f"{total['missed']} missed. Report: {args.reports / (stem + '.md')}"
+    )
+    return 0
 
 
 def _compare(args: argparse.Namespace) -> int:
