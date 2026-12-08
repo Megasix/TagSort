@@ -12,7 +12,15 @@ from typing import TYPE_CHECKING, Any
 
 from tagsort._version import __version__
 from tagsort.errors import ImageError, PatternError, ProfileError, ProviderError, TagSortError
-from tagsort.fallback.base import ProviderTag, Usage, VisionAnswer, VisionProvider, VisionRequest
+from tagsort.fallback.base import (
+    ProviderTag,
+    StructuredAnswer,
+    StructuredProvider,
+    Usage,
+    VisionAnswer,
+    VisionProvider,
+    VisionRequest,
+)
 from tagsort.models import ModelError, available_models, download_model
 from tagsort.pipeline.local import LocalPipeline
 from tagsort.pipeline.reader import Reader
@@ -21,6 +29,8 @@ from tagsort.types import (
     ApiUsage,
     Candidate,
     ImageInfo,
+    LabelReading,
+    LabelValue,
     OtherText,
     Point,
     ReadResult,
@@ -43,6 +53,8 @@ __all__ = [
     "GeminiProvider",
     "ImageError",
     "ImageInfo",
+    "LabelReading",
+    "LabelValue",
     "LocalPipeline",
     "ModelError",
     "OpenAIProvider",
@@ -55,6 +67,8 @@ __all__ = [
     "ProviderTag",
     "ReadResult",
     "Reader",
+    "StructuredAnswer",
+    "StructuredProvider",
     "Tag",
     "TagSortError",
     "TagSource",

@@ -43,11 +43,18 @@ from starlette.routing import Route
 from tagsort._version import __version__
 from tagsort.errors import ImageError, PatternError, ProfileError, TagSortError
 from tagsort.fallback.base import VisionProvider
+from tagsort.fallback.label import (
+    DEFAULT_PROMPT,
+    DEFAULT_PROMPT_NAME,
+    LABEL_TERMS,
+    MAX_PROMPT_CHARS,
+)
 from tagsort.models import ModelError, available_models, load_manifest, model_files
 from tagsort.pipeline.local import LocalPipeline
 from tagsort.pipeline.reader import Reader
 from tagsort.pipeline.runtime import DEVICES, Device, usable_cpus
 from tagsort.profile import Profile
+from tagsort.types import ReadResult
 
 __all__ = ["ServerConfig", "create_app"]
 
@@ -115,6 +122,17 @@ class ServerConfig:
             device=device,
             threads=int(threads_text) if threads_text else None,
         )
+
+
+@dataclass(frozen=True)
+class _PhotoForm:
+    """A reading request's photo and options."""
+
+    data: bytes
+    profile: Profile
+    open_reading: bool
+    label: bool
+    label_prompt: str | None
 
 
 class _ApiError(Exception):
@@ -227,7 +245,8 @@ def create_app(
             )
         return JSONResponse({"active": config.model, "models": listed})
 
-    async def read(request: Request) -> JSONResponse:
+    async def photo_form(request: Request) -> _PhotoForm:
+        """The photo and options of a reading request, checked."""
         check_token(request)
         if "pipeline" not in state:
             raise _ApiError(503, "model_unavailable", state.get("model_error", "model not loaded"))
@@ -235,13 +254,13 @@ def create_app(
         if (
             length is not None
             and length.isdigit()
-            and int(length) > config.max_upload_bytes + 65536
+            and int(length) > config.max_upload_bytes + 65536 + MAX_PROMPT_CHARS * 4
         ):
             raise _ApiError(
                 413, "too_large", f"photos are limited to {config.max_upload_bytes} bytes"
             )
         try:
-            form = await request.form(max_files=1, max_fields=4)
+            form = await request.form(max_files=1, max_fields=6)
         except Exception as error:  # malformed multipart bodies raise various errors
             raise _ApiError(
                 400, "invalid_request", f"expected multipart/form-data: {error}"
@@ -254,24 +273,68 @@ def create_app(
             data = await upload.read(config.max_upload_bytes + 1)
             profile_text, profile_name = form.get("profile"), form.get("profile_name")
             open_reading = form.get("open_reading") in ("1", "true")
+            label = form.get("label") in ("1", "true")
+            prompt_field = form.get("label_prompt")
         finally:
             await form.close()
         if len(data) > config.max_upload_bytes:
             raise _ApiError(
                 413, "too_large", f"photos are limited to {config.max_upload_bytes} bytes"
             )
-        profile = _profile(profile_text, profile_name, config.profiles)
-        reader = reader_for(profile, open_reading)
+        prompt = prompt_field.strip() if isinstance(prompt_field, str) else ""
+        if len(prompt) > MAX_PROMPT_CHARS:
+            raise _ApiError(
+                400,
+                "invalid_request",
+                f"the label prompt is longer than {MAX_PROMPT_CHARS} characters",
+            )
+        return _PhotoForm(
+            data=data,
+            profile=_profile(profile_text, profile_name, config.profiles),
+            open_reading=open_reading,
+            label=label,
+            label_prompt=prompt or None,
+        )
+
+    async def run(read: Callable[[], ReadResult]) -> ReadResult:
         start = time.perf_counter()
         async with state["slots"]:
             try:
-                result = await run_in_threadpool(reader.read, data)
+                result = await run_in_threadpool(read)
             except ImageError as error:
                 raise _ApiError(400, "invalid_image", str(error)) from None
         logger.info(
-            "read %d tags in %.0f ms", len(result.tags), (time.perf_counter() - start) * 1000
+            "read %d tags%s in %.0f ms",
+            len(result.tags),
+            " and the label" if result.label is not None else "",
+            (time.perf_counter() - start) * 1000,
+        )
+        return result
+
+    async def read(request: Request) -> JSONResponse:
+        form = await photo_form(request)
+        reader = reader_for(form.profile, form.open_reading)
+        result = await run(
+            lambda: reader.read(form.data, label=form.label, label_prompt=form.label_prompt)
         )
         return JSONResponse(result.to_dict())
+
+    async def label(request: Request) -> JSONResponse:
+        form = await photo_form(request)
+        reader = reader_for(form.profile)
+        result = await run(lambda: reader.read_label(form.data, prompt=form.label_prompt))
+        return JSONResponse(result.to_dict())
+
+    async def label_prompt(request: Request) -> JSONResponse:
+        check_token(request)
+        return JSONResponse(
+            {
+                "name": DEFAULT_PROMPT_NAME,
+                "prompt": DEFAULT_PROMPT,
+                "max_chars": MAX_PROMPT_CHARS,
+                "terms": list(LABEL_TERMS),
+            }
+        )
 
     async def api_error(request: Request, exc: Exception) -> JSONResponse:
         assert isinstance(exc, _ApiError)
@@ -289,6 +352,8 @@ def create_app(
             Route("/ping", ping, methods=["GET"]),
             Route("/v1/models", models, methods=["GET"]),
             Route("/v1/read", read, methods=["POST"]),
+            Route("/v1/label", label, methods=["POST"]),
+            Route("/v1/label/prompt", label_prompt, methods=["GET"]),
         ],
         lifespan=lifespan,
         exception_handlers={_ApiError: api_error, Exception: internal_error},

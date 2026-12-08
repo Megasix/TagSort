@@ -89,6 +89,16 @@
                     "description": "\"1\" or \"true\": also return other_texts, the lines that fit no kind of tag, with how likely each is a specimen tag (docs/open-reading.md).",
                     "type": "string",
                     "enum": ["0", "1", "false", "true"]
+                  },
+                  "label": {
+                    "description": "\"1\" or \"true\": also transcribe the rest of the label into Darwin Core terms (result label), with the server's vision API provider. The tags never depend on it.",
+                    "type": "string",
+                    "enum": ["0", "1", "false", "true"]
+                  },
+                  "label_prompt": {
+                    "description": "The app's own label prompt, replacing TagSort's Darwin Core prompt (GET /v1/label/prompt); at most 8000 characters. The answer's schema stays TagSort's.",
+                    "type": "string",
+                    "maxLength": 8000
                   }
                 }
               }
@@ -105,6 +115,92 @@
           "404": { "$ref": "#/components/responses/Error" },
           "413": { "$ref": "#/components/responses/Error" },
           "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/label": {
+      "post": {
+        "operationId": "readLabel",
+        "summary": "Transcribe the label only, for a photo whose tag is known",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["image"],
+                "properties": {
+                  "image": {
+                    "description": "The photo: JPEG, PNG, WebP or TIFF.",
+                    "type": "string",
+                    "contentMediaType": "application/octet-stream"
+                  },
+                  "profile": {
+                    "description": "The profile as a JSON document following profile.v1.json. Give either profile or profile_name.",
+                    "type": "string",
+                    "contentMediaType": "application/json"
+                  },
+                  "profile_name": {
+                    "description": "Name of a profile loaded by the server at startup.",
+                    "type": "string"
+                  },
+                  "label_prompt": {
+                    "description": "The app's own label prompt, replacing TagSort's Darwin Core prompt (GET /v1/label/prompt); at most 8000 characters. The answer's schema stays TagSort's.",
+                    "type": "string",
+                    "maxLength": 8000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The result with no tags, and label: the transcription, or why it failed.",
+            "content": { "application/json": { "schema": { "$ref": "result.v1.json" } } }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/label/prompt": {
+      "get": {
+        "operationId": "labelPrompt",
+        "summary": "TagSort's default label prompt, to start an app's own from",
+        "responses": {
+          "200": {
+            "description": "The prompt and its limits.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["name", "prompt", "max_chars", "terms"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "Name and version, such as darwin-core@1."
+                    },
+                    "prompt": { "type": "string" },
+                    "max_chars": {
+                      "type": "integer",
+                      "description": "Longest label_prompt accepted."
+                    },
+                    "terms": {
+                      "type": "array",
+                      "items": { "type": "string" },
+                      "description": "Darwin Core terms a transcription may fill."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Error" }
         }
       }
     }

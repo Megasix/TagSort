@@ -13,7 +13,14 @@ from typing import Any
 import httpx
 
 from tagsort.errors import ProviderError
-from tagsort.fallback.base import BoxFormat, ProviderTag, Usage, VisionAnswer, VisionRequest
+from tagsort.fallback.base import (
+    BoxFormat,
+    ProviderTag,
+    StructuredAnswer,
+    Usage,
+    VisionAnswer,
+    VisionRequest,
+)
 from tagsort.fallback.prompt import parse_answer
 
 __all__ = ["HttpProvider"]
@@ -105,17 +112,25 @@ class HttpProvider:
         Raises:
             ProviderError: If the provider fails or its answer is unusable.
         """
-        url, headers, body = self._build(request, base64.b64encode(request.jpeg).decode("ascii"))
-        data = self._post(url, headers, body)
-        text, model, usage = self._extract(data)
+        answer = self.answer(request)
         tags: tuple[ProviderTag, ...] = parse_answer(
-            text,
+            answer.text,
             provider=self.name,
             box_format=self.box_format,
             width=request.width,
             height=request.height,
         )
-        return VisionAnswer(tags=tags, model=model, usage=usage)
+        return VisionAnswer(tags=tags, model=answer.model, usage=answer.usage)
+
+    def answer(self, request: VisionRequest) -> StructuredAnswer:
+        """Send ``request`` and return the answer text, unparsed (label transcription).
+
+        Raises:
+            ProviderError: If the provider fails, refuses or is cut off.
+        """
+        url, headers, body = self._build(request, base64.b64encode(request.jpeg).decode("ascii"))
+        text, model, usage = self._extract(self._post(url, headers, body))
+        return StructuredAnswer(text=text, model=model, usage=usage)
 
     # Subclass hooks
 

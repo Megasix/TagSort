@@ -12,7 +12,20 @@ from typing import Literal
 
 from tagsort._version import __version__
 from tagsort.errors import ProviderError, TagSortError
-from tagsort.fallback.base import ProviderTag, Usage, VisionProvider, VisionRequest
+from tagsort.fallback.base import (
+    ProviderTag,
+    StructuredProvider,
+    Usage,
+    VisionProvider,
+    VisionRequest,
+)
+from tagsort.fallback.label import (
+    CUSTOM_PROMPT_NAME,
+    DEFAULT_PROMPT_NAME,
+    LABEL_SCHEMA,
+    build_label_instructions,
+    parse_label,
+)
 from tagsort.fallback.prompt import ANSWER_SCHEMA, build_instructions
 from tagsort.pipeline.codes import (
     CodeDecoder,
@@ -30,6 +43,7 @@ from tagsort.types import (
     ApiUsage,
     Candidate,
     ImageInfo,
+    LabelReading,
     OtherText,
     Point,
     ReadResult,
@@ -142,16 +156,108 @@ class Reader:
         """The profile this reader follows."""
         return self._profile
 
-    def read(self, image: ImageSource) -> ReadResult:
+    def read(
+        self, image: ImageSource, *, label: bool = False, label_prompt: str | None = None
+    ) -> ReadResult:
         """Find and read every tag in ``image``.
 
         Args:
             image: A file path, encoded image bytes, a PIL image or an array.
+            label: Also transcribe the rest of the label (``result.label``), with the
+                fallback provider (or the API backend). The tags never depend on it; if
+                it fails, ``result.label`` says why and the tags are returned as usual.
+            label_prompt: The app's own label prompt instead of TagSort's Darwin Core
+                prompt; the answer's schema stays TagSort's.
 
         Raises:
             ImageError: If the image cannot be decoded.
-            ProviderError: If the vision API fails or returns an unusable answer.
+            ProviderError: If the vision API backend fails or returns an unusable answer
+                (never because of label transcription).
+            ValueError: If ``label_prompt`` is empty or too long.
         """
+        if label_prompt is not None:
+            build_label_instructions(self._profile, label_prompt)  # checks it first
+        result = self._read_tags(image)
+        if not label:
+            return result
+        return self._with_label(result, image, label_prompt)
+
+    def read_label(self, image: ImageSource, *, prompt: str | None = None) -> ReadResult:
+        """Transcribe the label only, for photos whose tag is known already.
+
+        The result has no tags; ``result.label`` holds the transcription or why it failed.
+
+        Raises:
+            ImageError: If the image cannot be decoded.
+            ValueError: If ``prompt`` is empty or too long.
+        """
+        if prompt is not None:
+            build_label_instructions(self._profile, prompt)
+        provider = self._label_provider()
+        prepared = prepare(image, max_side=provider.max_side if provider else 2048)
+        empty = ReadResult(
+            engine_version=__version__,
+            model_version=f"{provider.name}:{provider.model}" if provider else "none",
+            image=ImageInfo(prepared.width, prepared.height, prepared.exif_rotation),
+        )
+        return self._with_label(empty, prepared, prompt)
+
+    def _label_provider(self) -> StructuredProvider | None:
+        """The provider that transcribes labels: the fallback, or the API backend."""
+        provider = self._fallback if self._local is not None else self._backend
+        return provider if isinstance(provider, StructuredProvider) else None
+
+    def _with_label(
+        self, result: ReadResult, image: ImageSource | PreparedImage, prompt: str | None
+    ) -> ReadResult:
+        """``result`` with the label transcribed; a failure is reported, never raised."""
+        prompt_name = DEFAULT_PROMPT_NAME if prompt is None else CUSTOM_PROMPT_NAME
+        provider = self._label_provider()
+        if provider is None:
+            return replace(
+                result,
+                label=LabelReading(provider="none", prompt=prompt_name, error="unavailable"),
+            )
+        asked = f"{provider.name}:{provider.model}"
+        start = time.perf_counter()
+        prepared = (
+            image
+            if isinstance(image, PreparedImage)
+            else prepare(image, max_side=provider.max_side)
+        )
+        photo = prepared.image.copy()
+        photo.thumbnail((provider.max_side, provider.max_side))
+        request = VisionRequest(
+            jpeg=encode_jpeg(photo),
+            width=photo.width,
+            height=photo.height,
+            instructions=build_label_instructions(self._profile, prompt),
+            schema=LABEL_SCHEMA,
+        )
+        billed = [] if result.api_usage is None else [result.api_usage]
+        try:
+            answer = provider.answer(request)
+        except ProviderError as error:
+            logger.warning("label transcription failed: %s", error)
+            reading = LabelReading(provider=asked, prompt=prompt_name, error=error.reason)
+            return replace(result, label=reading)
+        try:
+            reading = parse_label(
+                answer.text, provider=f"{provider.name}:{answer.model}", prompt=prompt_name
+            )
+        except ProviderError as error:
+            logger.warning("label transcription failed: %s", error)
+            reading = LabelReading(provider=asked, prompt=prompt_name, error=error.reason)
+        timings = dict(result.timings_ms)
+        timings["label"] = round((time.perf_counter() - start) * 1000, 1)
+        usage = ApiUsage(
+            calls=sum(item.calls for item in billed) + 1,
+            input_tokens=sum(item.input_tokens for item in billed) + answer.usage.input_tokens,
+            output_tokens=sum(item.output_tokens for item in billed) + answer.usage.output_tokens,
+        )
+        return replace(result, label=reading, timings_ms=timings, api_usage=usage)
+
+    def _read_tags(self, image: ImageSource) -> ReadResult:
         if self._local is not None:
             return self._read_local(image, self._local)
         assert self._backend is not None
