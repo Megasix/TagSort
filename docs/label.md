@@ -36,7 +36,7 @@ The instructions have three parts:
 
 1. TagSort's opening: what the photo is, and the tag to report in `tag`, with the profile's
    patterns. The application compares it with the tags read.
-2. The label prompt: TagSort's Darwin Core prompt (`darwin-core@2`, `GET /v1/label/prompt`),
+2. The label prompt: TagSort's Darwin Core prompt (`darwin-core@3`, `GET /v1/label/prompt`),
    or the application's own (`label_prompt`, at most 8,000 characters), reported as
    `custom`.
 3. TagSort's closing: the terms allowed and the answer's form.
@@ -52,7 +52,7 @@ backbone.
 ```json
 "label": {
   "provider": "gemini:gemini-3.5-flash-lite",
-  "prompt": "darwin-core@2",
+  "prompt": "darwin-core@3",
   "tag": "MD04127",
   "terms": [
     { "term": "scientificName", "value": "Carex aquatilis", "raw": "Carex aquatilis Wahlenb.", "confidence": 0.9 },
@@ -86,16 +86,28 @@ one difficulty: Roman numeral months, an ambiguous day and month, degrees and mi
 feet, collector against determiner, a collector's number, "cf.", sex and life stage, and
 scale cards printed with a museum's name and a province, which must give no term.
 
-TagSort's prompt version 2 against version 1, Gemini 3.5 Flash-Lite (2026-12-08):
+TagSort's prompt version 3 (2026-12-08), measured on 45 real photos of a herpetology
+collection (34 labels, mostly handwritten in the 1960s and 1970s, and 11 photos of a tag
+and printed cards only), on the synthetic set and on 80 photos of tags with a scale card:
 
-| | darwin-core@1 | darwin-core@2 |
-| --- | --- | --- |
-| Synthetic labels without a mistake | 16 of 25 | 25 of 25 (two runs) |
-| False positives / wrong / missed, synthetic | 10 / 4 / 3 | 0 / 0 / 0 |
-| Real photos (tags and a scale card only) without a mistake | 60 of 80 | 80 of 80 (three runs) |
+| | Flash-Lite, v2 | Flash-Lite, v3 | Flash, v2 | Flash, v3 |
+| --- | --- | --- | --- | --- |
+| Real labels without a mistake | 18 of 45 | 34 of 45 | 29 of 45 | 38 of 45 |
+| False positives / wrong / missed, real labels | 3 / 31 / 6 | 1 / 14 / 2 | 4 / 11 / 8 | 2 / 6 / 0 |
+| Synthetic labels without a mistake | 25 of 25 | 24 of 25 | | 25 of 25 |
+| Tags and a scale card only, without a mistake | 80 of 80 | 80 of 80 | | 80 of 80 |
+| Output tokens per photo (thinking included) | 450 | 430 | 1,920 | 2,040 |
 
-Version 1 took the museum's name on the scale card for `institutionCode` on a quarter of the
-real photos, read 03/04/1987 as 4 March, converted UTM coordinates badly, and put a Malaise
-trap in `habitat`. Reports: `eval/reports/label-synth-*`. The synthetic set does not show
-how well real handwriting is read: measure on photos of your own labels.
+Version 2 put a heading such as "MUSEUM OF ZOOLOGY" printed on the label in
+`institutionCode`, wrote counties as "Essex Co." or "Essex County", left `locality` empty
+when the place was a town, and wrote "F.W. + A.K. Smith" as one person. Version 3 fixes
+these; the answer parser also moves a known term found in `additional_fields` to the terms
+and drops a `recordNumber` or catalogue number equal to the tag. What remains is reading
+hard handwriting: Flash misreads less than Flash-Lite, and neither invents a town any more,
+but both still misread a few cursive place names and collectors.
 
+Version 2 against version 1 (synthetic set and scale cards): version 1 took the museum's
+name on a scale card for `institutionCode` on a quarter of the real photos, read 03/04/1987
+as 4 March, converted UTM coordinates badly, and put a Malaise trap in `habitat`. Reports:
+`eval/reports/label-*`. Measure on photos of your own labels: handwriting varies more than
+any prompt.
