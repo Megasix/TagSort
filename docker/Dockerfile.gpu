@@ -18,10 +18,13 @@ COPY pyproject.toml uv.lock README.md LICENSE NOTICE ./
 COPY src ./src
 COPY docker/prune_nvidia_headers.py ./
 RUN uv sync --frozen --no-dev --no-editable --extra server --extra api --extra codes
-# Swap the CPU build of ONNX Runtime for the GPU build of the same version.
+# Swap the CPU build of ONNX Runtime for the GPU build of the same version. cuDNN stays
+# below 9.29: the image must ship NVIDIA's license with it, and 9.29.0.40 (2026-12-02)
+# no longer has it where the build checks; review its layout before raising the bound.
 RUN version="$(/app/.venv/bin/python -c 'import onnxruntime; print(onnxruntime.__version__)')" \
  && uv pip uninstall --python /app/.venv/bin/python onnxruntime \
- && uv pip install --python /app/.venv/bin/python "onnxruntime-gpu[cuda,cudnn]==$version"
+ && uv pip install --python /app/.venv/bin/python "onnxruntime-gpu[cuda,cudnn]==$version" \
+    "nvidia-cudnn-cu13<9.29"
 # Only the NVIDIA files their agreements let us redistribute: no development headers.
 RUN /app/.venv/bin/python prune_nvidia_headers.py /app/.venv/lib/python3.12/site-packages/nvidia
 ENV TAGSORT_MODELS=/models
