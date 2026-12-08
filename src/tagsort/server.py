@@ -11,6 +11,9 @@ deployment:
 ``TAGSORT_FALLBACK``        Optional vision API for doubtful tags, ``provider[:model]``,
                             for example ``gemini``; its key comes from the provider's usual
                             variable (``GEMINI_API_KEY``...). Off by default.
+``TAGSORT_LABEL_FALLBACK``  Optional vision API that transcribes whole labels, when it
+                            should differ from ``TAGSORT_FALLBACK`` (a larger model, for
+                            example ``gemini:gemini-3.5-flash``). Default: the fallback.
 ``TAGSORT_PROFILES``        Optional folder of profiles (``*.json``), usable by name.
 ``TAGSORT_MAX_UPLOAD_MB``   Largest accepted photo, default 25.
 ``TAGSORT_CONCURRENCY``     Photos read at the same time, default the number of CPUs.
@@ -79,6 +82,7 @@ class ServerConfig:
     token: str | None
     model: str = SERVER_MODEL
     fallback: str | None = None
+    label_fallback: str | None = None
     profiles: dict[str, Profile] = field(default_factory=dict)
     max_upload_bytes: int = 25 * 1024 * 1024
     concurrency: int = field(default_factory=usable_cpus)
@@ -116,6 +120,7 @@ class ServerConfig:
             token=token,
             model=env.get("TAGSORT_MODEL") or SERVER_MODEL,
             fallback=env.get("TAGSORT_FALLBACK") or None,
+            label_fallback=env.get("TAGSORT_LABEL_FALLBACK") or None,
             profiles=profiles,
             max_upload_bytes=int(float(env.get("TAGSORT_MAX_UPLOAD_MB", "25")) * 1024 * 1024),
             concurrency=max(int(env.get("TAGSORT_CONCURRENCY", "0")) or usable_cpus(), 1),
@@ -174,11 +179,14 @@ def create_app(
             state["model_error"] = str(error)
         if config.fallback:
             state["fallback"] = (fallback_factory or _default_fallback)(config.fallback)
+        if config.label_fallback:
+            state["label_fallback"] = (fallback_factory or _default_fallback)(config.label_fallback)
         state["slots"] = asyncio.Semaphore(config.concurrency)
         yield
-        fallback = state.get("fallback")
-        if fallback is not None and hasattr(fallback, "close"):
-            fallback.close()
+        for name in ("fallback", "label_fallback"):
+            provider = state.get(name)
+            if provider is not None and hasattr(provider, "close"):
+                provider.close()
 
     def reader_for(profile: Profile, open_reading: bool = False) -> Reader:
         key = json.dumps(profile.to_dict(), sort_keys=True) + ("+open" if open_reading else "")
@@ -190,6 +198,7 @@ def create_app(
                     backend=state["pipeline"],
                     fallback=state.get("fallback"),
                     open_reading=open_reading,
+                    label_provider=state.get("label_fallback"),
                 )
                 readers[key] = reader
                 if len(readers) > _READER_CACHE:

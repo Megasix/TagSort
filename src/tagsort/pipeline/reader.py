@@ -92,6 +92,9 @@ class Reader:
             (``docs/barcodes.md``). By default, whenever the ``codes`` extra is
             installed; ``True`` requires it, ``False`` turns decoding off, and a
             :class:`CodeDecoder` replaces the zxing-cpp decoder.
+        label_provider: The vision API provider that transcribes whole labels
+            (``docs/label.md``), when it should differ from the one reading tags, for
+            example a larger model. By default, the fallback, or the API backend.
 
     Raises:
         ValueError: If the thresholds are not ``0 <= review <= accept <= 1``, or a
@@ -109,6 +112,7 @@ class Reader:
         review_threshold: float = 0.25,
         open_reading: bool = False,
         codes: CodeDecoder | bool | None = None,
+        label_provider: StructuredProvider | None = None,
     ) -> None:
         """Create the reader."""
         if not isinstance(profile, Profile):
@@ -131,7 +135,12 @@ class Reader:
             raise TypeError(
                 f"backend must be 'local', a LocalPipeline or a VisionProvider, not {backend!r}"
             )
+        if label_provider is not None and not isinstance(label_provider, StructuredProvider):
+            raise TypeError(
+                f"label_provider must be a StructuredProvider, not {type(label_provider).__name__}"
+            )
         self._fallback = fallback
+        self._label = label_provider
         self._profile = profile
         self._accept = accept_threshold
         self._review = review_threshold
@@ -203,7 +212,9 @@ class Reader:
         return self._with_label(empty, prepared, prompt)
 
     def _label_provider(self) -> StructuredProvider | None:
-        """The provider that transcribes labels: the fallback, or the API backend."""
+        """The provider that transcribes labels: its own, else the fallback or API backend."""
+        if self._label is not None:
+            return self._label
         provider = self._fallback if self._local is not None else self._backend
         return provider if isinstance(provider, StructuredProvider) else None
 

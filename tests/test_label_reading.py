@@ -165,3 +165,16 @@ def test_a_bad_prompt_is_refused_before_anything_is_read() -> None:
     with pytest.raises(ValueError, match="label prompt"):
         reader.read_label(make_image(100, 50), prompt="x" * 9000)
     assert provider.asked == []
+
+
+def test_labels_may_have_their_own_provider() -> None:
+    tags, labels = Provider(), Provider(name="larger", model="larger-1")
+    reader = Reader(PROFILE, backend=TagsOnly(), label_provider=labels)
+    result = reader.read(make_image(100, 50), label=True)
+    assert [tag.text for tag in result.tags] == ["MD04127"]
+    assert result.label is not None
+    assert result.label.provider.startswith("larger:")
+    assert len(labels.asked) == 1
+    assert tags.asked == []
+    with pytest.raises(TypeError):
+        Reader(PROFILE, backend=TagsOnly(), label_provider=TagsOnly())  # type: ignore[arg-type]

@@ -405,7 +405,7 @@ class StubLabelFallback(StubFallback):
                     "raw_text": "Hab. wet meadow",
                 }
             ),
-            model="fake-1",
+            model=self.model,
             usage=Usage(500, 50),
         )
 
@@ -485,3 +485,38 @@ def test_label_prompt_is_served_and_long_prompts_are_refused() -> None:
     assert served.json()["name"] == "darwin-core@4"
     assert too_long.status_code == 400
     assert too_long.json()["error"]["code"] == "invalid_request"
+
+
+def test_labels_can_have_their_own_provider() -> None:
+    made: dict[str, StubFallback] = {}
+
+    def factory(spec: str) -> StubFallback:
+        made[spec] = StubLabelFallback(model=f"{spec}-model")
+        return made[spec]
+
+    config = ServerConfig(
+        token=TOKEN,
+        fallback="tags",
+        label_fallback="labels",
+        profiles={"lot": Profile.from_dict(PROFILE)},
+    )
+    with client(config, fallback=factory) as c:
+        response = c.post(
+            "/v1/label",
+            headers=AUTH,
+            files={"image": ("p.png", png())},
+            data={"profile_name": "lot"},
+        )
+        assert c.get("/v1/health").json()["fallback"] == "fake:tags-model"
+    assert response.status_code == 200
+    assert response.json()["label"]["provider"] == "fake:labels-model"
+    assert made["tags"].closed
+    assert made["labels"].closed
+
+
+def test_the_label_provider_comes_from_the_environment() -> None:
+    config = ServerConfig.from_env(
+        {"TAGSORT_ALLOW_NO_TOKEN": "1", "TAGSORT_LABEL_FALLBACK": "gemini:gemini-3.5-flash"}
+    )
+    assert config.label_fallback == "gemini:gemini-3.5-flash"
+    assert ServerConfig.from_env({"TAGSORT_ALLOW_NO_TOKEN": "1"}).label_fallback is None
