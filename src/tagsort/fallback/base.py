@@ -9,6 +9,8 @@ __all__ = [
     "BoxFormat",
     "Legibility",
     "ProviderTag",
+    "StructuredAnswer",
+    "StructuredProvider",
     "Usage",
     "VisionAnswer",
     "VisionProvider",
@@ -121,5 +123,54 @@ class VisionProvider(Protocol):
 
         Raises:
             ProviderError: If the provider fails or its answer is unusable.
+        """
+        ...
+
+
+@dataclass(frozen=True)
+class StructuredAnswer:
+    """A provider's raw answer to a request, before any parsing.
+
+    Attributes:
+        text: The answer, a JSON document following the request's schema.
+        model: Exact model that answered.
+        usage: Tokens billed.
+    """
+
+    text: str
+    model: str
+    usage: Usage = Usage()
+
+
+@runtime_checkable
+class StructuredProvider(Protocol):
+    """A vision API that answers any instructions with JSON following a given schema.
+
+    Label transcription needs it: its answer has another schema than tags. Every
+    built-in provider implements it. Implementations must only send the request's image
+    and instructions, and must raise :class:`~tagsort.errors.ProviderError` rather than
+    return a partial answer.
+    """
+
+    @property
+    def name(self) -> str:
+        """Short provider name, for example ``gemini``."""
+        ...
+
+    @property
+    def model(self) -> str:
+        """Model requested from the provider."""
+        ...
+
+    @property
+    def max_side(self) -> int:
+        """Longest image edge, in pixels, worth sending to this provider."""
+        ...
+
+    def answer(self, request: VisionRequest) -> StructuredAnswer:
+        """Send ``request`` and return the answer text, unparsed.
+
+        Raises:
+            ProviderError: If the provider fails, refuses or is cut off.
         """
         ...

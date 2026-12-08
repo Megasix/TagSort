@@ -31,6 +31,8 @@ TagSort is a **building block**, not an application. It will be embedded in:
 
 Every decision must pass one test: can another developer, in another language, use this without reading our code?
 
+**Label transcription** (maintainer decision, 2026-12-07): with a vision API provider, TagSort can also transcribe the rest of the label (taxon, collector, date, place, coordinates…) into Darwin Core terms, returned as `label` in the result. It is off by default and asked per request; it never changes the tag reading, which stays the pipeline below; its answer always follows TagSort's schema, even with an app's own prompt; and its values are only suggestions, which the calling app shows to a person.
+
 ## 3. Design principles (non-negotiable)
 
 1. **Small, stable public API.** Few entry points, clearly named, documented, versioned with SemVer. Anything not exported from `tagsort/__init__.py` is private.
@@ -49,7 +51,8 @@ These belong to the applications, not to TagSort:
 - grouping photos into specimens ("tag first" and "tag in every photo" modes);
 - naming templates and file renaming (`naming-spec` repository);
 - accounts, credits, billing;
-- review user interface.
+- review user interface;
+- deciding which transcribed label values become a specimen's data (TagSort only suggests them).
 
 Exception, approved by the maintainer: `tagsort-eval prelabel` writes a plain, local HTML page to check and correct AI pre-labels when building evaluation and training datasets. It is a development and training tool only: no styling effort, never shipped as an application feature, never a substitute for the applications' review screens.
 
@@ -185,6 +188,8 @@ Patterns use a **regex subset** that compiles to a finite automaton: literals, c
 
 `status` is `accepted`, `review` or `unreadable`. `source` is `local` or `fallback`. Coordinates are in pixels of the original image, after EXIF rotation.
 
+With label transcription asked, the result also has `label`: the provider and prompt used, the Darwin Core terms read (`term`, normalized `value`, `raw` text as written, `confidence`), other fields as key and value, the full label text, and the tag the provider saw, for the app to compare; or an `error` when the provider failed, the tags being unaffected.
+
 Any breaking schema change creates a `v2`; `v1` remains supported.
 
 ## 10. Pipeline
@@ -196,6 +201,7 @@ Any breaking schema change creates a `v2`; `v1` remains supported.
 5. **Constrained decoding**: the profile grammar restricts allowed characters at each position.
 6. **Validation and calibration**: calibrated score, status from thresholds.
 7. **Fallback** (optional): below threshold, only the crop is sent to the vision API provider, with the grammar in the prompt; the answer goes back through validation.
+8. **Label transcription** (optional, per request): the whole photo, without metadata, goes to the same provider with the label prompt (TagSort's Darwin Core prompt, or the app's own) and a fixed answer schema; the answer is validated term by term and never touches the tags.
 
 Fallback is off by default. The API key comes from the calling application, never from a file in the repository.
 

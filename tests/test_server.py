@@ -17,6 +17,7 @@ from tagsort import (
     ModelError,
     Profile,
     ProviderTag,
+    StructuredAnswer,
     TagSortError,
     Usage,
     VisionAnswer,
@@ -383,3 +384,104 @@ def test_open_reading_adds_the_other_lines_most_likely_tags_first() -> None:
         ("ENTOMOLOGY", "header"),
     ]
     assert opened["tags"] == plain["tags"]
+
+
+@dataclass
+class StubLabelFallback(StubFallback):
+    def answer(self, request: VisionRequest) -> StructuredAnswer:
+        return StructuredAnswer(
+            text=json.dumps(
+                {
+                    "tag": "GJ07966",
+                    "terms": [
+                        {
+                            "term": "habitat",
+                            "value": "wet meadow",
+                            "raw": "Hab. wet meadow",
+                            "confidence": 0.8,
+                        }
+                    ],
+                    "additional_fields": [],
+                    "raw_text": "Hab. wet meadow",
+                }
+            ),
+            model="fake-1",
+            usage=Usage(500, 50),
+        )
+
+
+def label_client(fallback: Any = StubLabelFallback) -> TestClient:
+    config = ServerConfig(
+        token=TOKEN, fallback="fake", profiles={"lot": Profile.from_dict(PROFILE)}
+    )
+    return client(config, fallback=lambda spec: fallback())
+
+
+def test_read_with_the_label_keeps_the_tags_and_adds_the_transcription() -> None:
+    with label_client() as c:
+        response = c.post(
+            "/v1/read",
+            headers=AUTH,
+            files={"image": ("p.png", png())},
+            data={"profile_name": "lot", "label": "1"},
+        )
+    assert response.status_code == 200
+    body = response.json()
+    check({"$ref": "result.v1.json"}, body)
+    assert [t["text"] for t in body["tags"]] == ["GJ07966"]
+    assert body["label"]["terms"] == [
+        {"term": "habitat", "value": "wet meadow", "raw": "Hab. wet meadow", "confidence": 0.8}
+    ]
+    assert body["label"]["prompt"] == "darwin-core@1"
+    assert body["api_usage"]["calls"] == 1
+
+
+def test_label_only_route_returns_no_tags_and_takes_an_app_prompt() -> None:
+    with label_client() as c:
+        response = c.post(
+            "/v1/label",
+            headers=AUTH,
+            files={"image": ("p.png", png())},
+            data={"profile_name": "lot", "label_prompt": "Read the habitat."},
+        )
+    assert response.status_code == 200
+    body = response.json()
+    check({"$ref": "result.v1.json"}, body)
+    assert body["tags"] == []
+    assert body["label"]["prompt"] == "custom"
+
+
+def test_without_a_provider_the_label_says_unavailable() -> None:
+    with client() as c:
+        response = c.post(
+            "/v1/read",
+            headers=AUTH,
+            files={"image": ("p.png", png())},
+            data={"profile_name": "lot", "label": "true"},
+        )
+    body = response.json()
+    check({"$ref": "result.v1.json"}, body)
+    assert [t["text"] for t in body["tags"]] == ["GJ07966"]
+    assert body["label"]["error"] == {"reason": "unavailable"}
+
+
+def test_label_prompt_is_served_and_long_prompts_are_refused() -> None:
+    with label_client() as c:
+        served = c.get("/v1/label/prompt", headers=AUTH)
+        too_long = c.post(
+            "/v1/read",
+            headers=AUTH,
+            files={"image": ("p.png", png())},
+            data={"profile_name": "lot", "label": "1", "label_prompt": "x" * 8001},
+        )
+        assert c.get("/v1/label/prompt").status_code == 401
+    assert served.status_code == 200
+    check(
+        API["paths"]["/v1/label/prompt"]["get"]["responses"]["200"]["content"]["application/json"][
+            "schema"
+        ],
+        served.json(),
+    )
+    assert served.json()["name"] == "darwin-core@1"
+    assert too_long.status_code == 400
+    assert too_long.json()["error"]["code"] == "invalid_request"

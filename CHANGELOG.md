@@ -16,6 +16,16 @@ separately: a breaking change creates a new major version of the schema.
 
 ### Added
 
+- Label transcription: `Reader.read(image, label=True)` (server: `label=1`) also
+  transcribes the rest of the label into Darwin Core terms with the fallback provider,
+  as `ReadResult.label` (`LabelReading`, `LabelValue`); `Reader.read_label` (server:
+  `POST /v1/label`) transcribes a photo whose tag is known. TagSort's Darwin Core prompt
+  (`darwin-core@1`, `GET /v1/label/prompt`) can be replaced by the application's own
+  (`label_prompt`, at most 8,000 characters); the answer always follows TagSort's schema
+  and is checked entry by entry. The tags never depend on it: a failure is reported in
+  `label.error` (`docs/label.md`). Providers gain `answer()` for raw structured answers
+  (`StructuredProvider`, `StructuredAnswer`). Additive to `result.v1.json` and the API.
+
 - Barcodes and 2D codes: `Reader` decodes 1D barcodes, QR, Data Matrix, Aztec and PDF417
   before reading text, with zxing-cpp (Apache 2.0, new `codes` extra, included in both
   Docker images). A code that fits the profile, whole or in part (the end of a URL), is an

@@ -100,6 +100,7 @@ for result in reader.read_batch(paths, workers=8):  # many photos, in order
 | `Reader(profile, backend=LocalPipeline("ppocrv6-small"))` | Desktops and servers | None |
 | Local model with `fallback=GeminiProvider(api_key=...)` | Older or handwritten tags | Only the crop of doubtful tags |
 | `Reader(profile, backend=GeminiProvider(api_key=...))` | No local model at all | Whole photos (EXIF and GPS removed) |
+| Any of these with a provider and `read(image, label=True)` | Also transcribing the rest of the label into Darwin Core terms, as suggestions | Whole photos (EXIF and GPS removed), only when asked |
 
 On the reference set (160 photos, 60 tags), every configuration made zero silent errors;
 `ppocrv6-medium` read 60 of 60 locally, and Gemini Flash-Lite read 60 of 60 for about
@@ -108,7 +109,8 @@ On the reference set (160 photos, 60 tags), every configuration made zero silent
 [vision API providers](https://github.com/Megasix/TagSort/blob/main/docs/providers.md),
 [model card](https://github.com/Megasix/TagSort/blob/main/docs/model-card.md),
 [what reading costs: a local GPU or a vision API](https://github.com/Megasix/TagSort/blob/main/docs/costs.md),
-[barcodes and QR codes](https://github.com/Megasix/TagSort/blob/main/docs/barcodes.md).
+[barcodes and QR codes](https://github.com/Megasix/TagSort/blob/main/docs/barcodes.md),
+[label transcription](https://github.com/Megasix/TagSort/blob/main/docs/label.md).
 
 ## Profiles
 

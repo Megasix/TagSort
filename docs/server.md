@@ -15,7 +15,9 @@ photos, texts or tokens.
 | `GET /v1/health` | none | Status, engine version, model, fallback |
 | `GET /ping` | none | Load-balancer probe: 200 once the model is loaded, 503 otherwise |
 | `GET /v1/models` | bearer | Models the server knows and whether they are downloaded |
-| `POST /v1/read` | bearer | Read one photo (`multipart/form-data`: `image`, and `profile` or `profile_name`; `open_reading=1` adds `other_texts`, see [open-reading.md](open-reading.md)) |
+| `POST /v1/read` | bearer | Read one photo (`multipart/form-data`: `image`, and `profile` or `profile_name`; `open_reading=1` adds `other_texts`, see [open-reading.md](open-reading.md); `label=1` adds `label`, with an optional `label_prompt`, see [label.md](label.md)) |
+| `POST /v1/label` | bearer | Transcribe the label only, for a photo whose tag is known (same fields, no tags read) |
+| `GET /v1/label/prompt` | bearer | TagSort's Darwin Core label prompt, its limit and its terms |
 
 ```sh
 curl -H "Authorization: Bearer $TOKEN" \

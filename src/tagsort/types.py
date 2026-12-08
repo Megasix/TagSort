@@ -15,7 +15,17 @@ from itertools import pairwise
 from types import MappingProxyType
 from typing import Any, ClassVar, Literal, get_args
 
-__all__ = ["Candidate", "ImageInfo", "Point", "ReadResult", "Tag", "TagSource", "TagStatus"]
+__all__ = [
+    "Candidate",
+    "ImageInfo",
+    "LabelReading",
+    "LabelValue",
+    "Point",
+    "ReadResult",
+    "Tag",
+    "TagSource",
+    "TagStatus",
+]
 
 TagStatus = Literal["accepted", "review", "unreadable"]
 """``accepted``: confident reading. ``review``: a person should check it.
@@ -272,6 +282,106 @@ class ApiUsage:
 
 
 @dataclass(frozen=True)
+class LabelValue:
+    """One piece of information transcribed from a label.
+
+    Attributes:
+        name: The Darwin Core term (in :attr:`LabelReading.terms`) or a free key (in
+            :attr:`LabelReading.additional`).
+        value: The value, normalized as the label prompt asks (ISO 8601 dates, decimal
+            degrees, meters...).
+        raw: The text as written on the label; empty when the value was inferred.
+        confidence: How sure the provider is, in [0, 1]; not calibrated.
+    """
+
+    name: str
+    value: str
+    raw: str
+    confidence: float
+
+    def __post_init__(self) -> None:
+        """Validate the fields."""
+        _check_text("name", self.name)
+        _check_text("value", self.value)
+        if not isinstance(self.raw, str):
+            raise TypeError(f"raw must be a string, not {type(self.raw).__name__}")
+        _check_number("confidence", self.confidence, 0, 1)
+
+    def to_dict(self, name_key: str = "term") -> dict[str, Any]:
+        """Return the JSON-ready form, the name under ``name_key`` (``term`` or ``key``)."""
+        return {
+            name_key: self.name,
+            "value": self.value,
+            "raw": self.raw,
+            "confidence": self.confidence,
+        }
+
+
+@dataclass(frozen=True)
+class LabelReading:
+    """What a vision API transcribed from the whole label (label transcription).
+
+    Only suggestions: the calling application shows them to a person. The tags of the
+    result never depend on it.
+
+    Attributes:
+        provider: ``provider:model`` that answered, or that was asked when it failed.
+        prompt: ``darwin-core@1`` for TagSort's prompt, ``custom`` for the app's own.
+        tag: The tag text the provider saw on the label, for the app to compare with the
+            tags read; empty when it saw none.
+        terms: Darwin Core terms read, at most one per term.
+        additional: Other information read, under free keys.
+        raw_text: Every label's full text, in reading order.
+        error: Why the transcription failed (``invalid_response``, ``refused``,
+            ``truncated``, ``unavailable``...), or ``None``; on failure the other fields
+            are empty.
+    """
+
+    provider: str
+    prompt: str
+    tag: str = ""
+    terms: tuple[LabelValue, ...] = ()
+    additional: tuple[LabelValue, ...] = ()
+    raw_text: str = ""
+    error: str | None = None
+
+    def __post_init__(self) -> None:
+        """Validate the fields and freeze the collections."""
+        _check_text("provider", self.provider)
+        _check_text("prompt", self.prompt)
+        for name in ("terms", "additional"):
+            values = tuple(getattr(self, name))
+            for value in values:
+                if not isinstance(value, LabelValue):
+                    raise TypeError(f"{name} must be LabelValue objects, not {value!r}")
+            object.__setattr__(self, name, values)
+        _check_text("error", self.error, optional=True)
+
+    @property
+    def has_extra_info(self) -> bool:
+        """Whether anything besides the tag was read."""
+        return bool(self.terms or self.additional)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the JSON-ready form of this object (``label`` in ``result.v1.json``)."""
+        if self.error is not None:
+            return {
+                "provider": self.provider,
+                "prompt": self.prompt,
+                "error": {"reason": self.error},
+            }
+        return {
+            "provider": self.provider,
+            "prompt": self.prompt,
+            "tag": self.tag,
+            "terms": [value.to_dict("term") for value in self.terms],
+            "additional_fields": [value.to_dict("key") for value in self.additional],
+            "raw_text": self.raw_text,
+            "has_extra_info": self.has_extra_info,
+        }
+
+
+@dataclass(frozen=True)
 class ReadResult:
     """Everything TagSort found in one image.
 
@@ -284,8 +394,10 @@ class ReadResult:
         other_texts: With open reading, the lines that fit no kind of tag, most likely
             tags first; empty otherwise (and then absent from the JSON form).
         api_usage: Requests and tokens billed by a vision API for this image, when one
-            was asked (the API backend, or the fallback); ``None`` otherwise (and then
-            absent from the JSON form).
+            was asked (the API backend, the fallback, or label transcription); ``None``
+            otherwise (and then absent from the JSON form).
+        label: With label transcription asked, what was read on the whole label (or why
+            it failed); ``None`` otherwise (and then absent from the JSON form).
     """
 
     SCHEMA_VERSION: ClassVar[str] = "1.0"
@@ -298,6 +410,7 @@ class ReadResult:
     timings_ms: Mapping[str, float] = field(default_factory=dict)
     other_texts: tuple[OtherText, ...] = ()
     api_usage: ApiUsage | None = None
+    label: LabelReading | None = None
 
     def __post_init__(self) -> None:
         """Validate the fields and freeze the collections."""
@@ -322,6 +435,8 @@ class ReadResult:
         object.__setattr__(self, "other_texts", others)
         if self.api_usage is not None and not isinstance(self.api_usage, ApiUsage):
             raise TypeError(f"api_usage must be an ApiUsage, not {self.api_usage!r}")
+        if self.label is not None and not isinstance(self.label, LabelReading):
+            raise TypeError(f"label must be a LabelReading, not {self.label!r}")
 
     def to_dict(self) -> dict[str, Any]:
         """Return the JSON-ready form of this result, conforming to ``result.v1.json``."""
@@ -338,6 +453,7 @@ class ReadResult:
                 else {}
             ),
             **({"api_usage": self.api_usage.to_dict()} if self.api_usage is not None else {}),
+            **({"label": self.label.to_dict()} if self.label is not None else {}),
         }
 
     def to_json(self, *, indent: int | None = None) -> str:
