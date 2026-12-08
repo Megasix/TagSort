@@ -16,11 +16,19 @@ separately: a breaking change creates a new major version of the schema.
 
 ### Added
 
+- Label transcription evaluation: `tagsort-eval label` scores each Darwin Core term
+  (correct, wrong, false positive, missed) against a `label.jsonl`, and
+  `tagsort-eval label-synth` writes 25 synthetic labels with their answers and traps
+  (`docs/label.md`). TagSort's label prompt is now `darwin-core@2`: nothing from scale
+  cards, logos or stamps, the year only for an ambiguous day and month, grid coordinates
+  never converted, collecting methods out of habitat, locality always filled. On real
+  photos with a printed scale card, false positives went from 21 in 80 photos to none.
+
 - Label transcription: `Reader.read(image, label=True)` (server: `label=1`) also
   transcribes the rest of the label into Darwin Core terms with the fallback provider,
   as `ReadResult.label` (`LabelReading`, `LabelValue`); `Reader.read_label` (server:
   `POST /v1/label`) transcribes a photo whose tag is known. TagSort's Darwin Core prompt
-  (`darwin-core@1`, `GET /v1/label/prompt`) can be replaced by the application's own
+  (`darwin-core@2`, `GET /v1/label/prompt`) can be replaced by the application's own
   (`label_prompt`, at most 8,000 characters); the answer always follows TagSort's schema
   and is checked entry by entry. The tags never depend on it: a failure is reported in
   `label.error` (`docs/label.md`). Providers gain `answer()` for raw structured answers

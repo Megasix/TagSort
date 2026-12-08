@@ -36,7 +36,7 @@ The instructions have three parts:
 
 1. TagSort's opening: what the photo is, and the tag to report in `tag`, with the profile's
    patterns. The application compares it with the tags read.
-2. The label prompt: TagSort's Darwin Core prompt (`darwin-core@1`, `GET /v1/label/prompt`),
+2. The label prompt: TagSort's Darwin Core prompt (`darwin-core@2`, `GET /v1/label/prompt`),
    or the application's own (`label_prompt`, at most 8,000 characters), reported as
    `custom`.
 3. TagSort's closing: the terms allowed and the answer's form.
@@ -52,7 +52,7 @@ backbone.
 ```json
 "label": {
   "provider": "gemini:gemini-3.5-flash-lite",
-  "prompt": "darwin-core@1",
+  "prompt": "darwin-core@2",
   "tag": "MD04127",
   "terms": [
     { "term": "scientificName", "value": "Carex aquatilis", "raw": "Carex aquatilis Wahlenb.", "confidence": 0.9 },
@@ -76,3 +76,26 @@ The whole photo, re-encoded as JPEG without metadata and at most the provider's
 photo with Gemini Flash-Lite, a fraction of a US cent (see [costs.md](costs.md) for prices).
 The fallback alone only ever sends crops of doubtful tags: applications must tell their
 users before turning transcription on.
+
+## Measuring it
+
+`tagsort-eval label DATASET --provider gemini [--prompt FILE]` scores the terms against a
+`label.jsonl` (one line per photo, the terms its label supports; any other term returned
+is a false positive). `tagsort-eval label-synth OUT` writes 25 synthetic labels, each with
+one difficulty: Roman numeral months, an ambiguous day and month, degrees and minutes, UTM,
+feet, collector against determiner, a collector's number, "cf.", sex and life stage, and
+scale cards printed with a museum's name and a province, which must give no term.
+
+TagSort's prompt version 2 against version 1, Gemini 3.5 Flash-Lite (2026-12-08):
+
+| | darwin-core@1 | darwin-core@2 |
+| --- | --- | --- |
+| Synthetic labels without a mistake | 16 of 25 | 25 of 25 (two runs) |
+| False positives / wrong / missed, synthetic | 10 / 4 / 3 | 0 / 0 / 0 |
+| Real photos (tags and a scale card only) without a mistake | 60 of 80 | 80 of 80 (three runs) |
+
+Version 1 took the museum's name on the scale card for `institutionCode` on a quarter of the
+real photos, read 03/04/1987 as 4 March, converted UTM coordinates badly, and put a Malaise
+trap in `habitat`. Reports: `eval/reports/label-synth-*`. The synthetic set does not show
+how well real handwriting is read: measure on photos of your own labels.
+

@@ -36,7 +36,7 @@ def answer(**fields: Any) -> str:
     )
 
 
-def parse(text: str, prompt: str = "darwin-core@1") -> Any:
+def parse(text: str, prompt: str = "darwin-core@2") -> Any:
     return parse_label(text, provider="fake:fake-1", prompt=prompt)
 
 
@@ -102,7 +102,7 @@ def test_answer_is_parsed_term_by_term_in_the_terms_order() -> None:
         )
     )
     assert reading.provider == "fake:fake-1"
-    assert reading.prompt == "darwin-core@1"
+    assert reading.prompt == "darwin-core@2"
     assert reading.tag == "GJ07966"
     assert [(v.name, v.value, v.raw) for v in reading.terms] == [
         ("scientificName", "Carex aquatilis", "Carex aquatilis Wahlenb."),
