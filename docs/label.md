@@ -92,6 +92,13 @@ ZOOLOGY") like the heading. On the real labels below, Flash-Lite made 30 to 34 o
 without a mistake over three runs, and Flash 38; synthetic labels 23 of 25, scale-card
 photos 80 of 80.
 
+**Which model.** Labels are read by the fallback provider unless the reader is given its
+own (`Reader(..., label_provider=...)`, or `TAGSORT_LABEL_FALLBACK` on the server). On the
+real labels below, Gemini 3.5 Flash with its default thinking was the most accurate and
+the most stable (38 of 45 photos without a mistake on every run), at about 3 US cents per
+photo against 0.2 for Flash-Lite, whose results vary from run to run (22 to 34). Flash
+with minimal thinking sat between them (33 to 38, about 0.9 cent).
+
 TagSort's prompt version 3 (2026-12-08), measured on 45 real photos of a herpetology
 collection (34 labels, mostly handwritten in the 1960s and 1970s, and 11 photos of a tag
 and printed cards only), on the synthetic set and on 80 photos of tags with a scale card:

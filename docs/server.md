@@ -39,6 +39,7 @@ Errors have a stable shape, `{"error": {"code": "...", "message": "..."}}`, with
 | `TAGSORT_ALLOW_NO_TOKEN` | unset | `1` disables the token: for local development, or behind a host that authenticates requests itself (see Runpod below) |
 | `TAGSORT_MODEL` | `ppocrv6-small` | Local model (the Docker image holds `ppocrv6-tiny` and `ppocrv6-small`) |
 | `TAGSORT_FALLBACK` | off | Vision API for doubtful tags, `provider[:model]`, for example `gemini`; only tag crops are sent |
+| `TAGSORT_LABEL_FALLBACK` | the fallback | Vision API that transcribes whole labels when asked (`docs/label.md`), when it should be another model, for example `gemini:gemini-3.5-flash` |
 | `GEMINI_API_KEY`, ... | | Key of the fallback provider |
 | `TAGSORT_PROFILES` | unset | Folder of profiles (`*.json`), usable as `profile_name` |
 | `TAGSORT_MAX_UPLOAD_MB` | 25 | Largest accepted photo |
