@@ -16,6 +16,15 @@ separately: a breaking change creates a new major version of the schema.
 
 ### Added
 
+- Label transcription sends the lines the local recognizer read on the photo, with their
+  confidence, as unreliable hints the provider uses only to confirm what it sees
+  (`Reader(..., label_ocr_hints=True)` by default with a local backend). On 45 real
+  handwritten labels with Gemini 3.5 Flash: 38 and 39 photos without a mistake instead of
+  36 and 37.
+- `GeminiProvider(thinking_level=...)` and the server's `TAGSORT_LABEL_THINKING`: with the
+  hints, `minimal` read 38 and 40 of the same 45 photos for about a fifth of the output
+  tokens.
+
 - Label transcription evaluation: `tagsort-eval label` scores each Darwin Core term
   (correct, wrong, false positive, missed) against a `label.jsonl`, and
   `tagsort-eval label-synth` writes 25 synthetic labels with their answers and traps

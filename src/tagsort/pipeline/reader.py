@@ -95,6 +95,9 @@ class Reader:
         label_provider: The vision API provider that transcribes whole labels
             (``docs/label.md``), when it should differ from the one reading tags, for
             example a larger model. By default, the fallback, or the API backend.
+        label_ocr_hints: With a local backend, also send the lines its text recognizer
+            reads on the photo with the label request, as unreliable hints the provider
+            uses only to confirm what it sees (``docs/label.md``). Default true.
 
     Raises:
         ValueError: If the thresholds are not ``0 <= review <= accept <= 1``, or a
@@ -113,6 +116,7 @@ class Reader:
         open_reading: bool = False,
         codes: CodeDecoder | bool | None = None,
         label_provider: StructuredProvider | None = None,
+        label_ocr_hints: bool = True,
     ) -> None:
         """Create the reader."""
         if not isinstance(profile, Profile):
@@ -141,6 +145,7 @@ class Reader:
             )
         self._fallback = fallback
         self._label = label_provider
+        self._label_ocr_hints = label_ocr_hints
         self._profile = profile
         self._accept = accept_threshold
         self._review = review_threshold
@@ -189,7 +194,7 @@ class Reader:
         result = self._read_tags(image)
         if not label:
             return result
-        return self._with_label(result, image, label_prompt)
+        return self._with_label(result, image, label_prompt, source=image)
 
     def read_label(self, image: ImageSource, *, prompt: str | None = None) -> ReadResult:
         """Transcribe the label only, for photos whose tag is known already.
@@ -209,7 +214,7 @@ class Reader:
             model_version=f"{provider.name}:{provider.model}" if provider else "none",
             image=ImageInfo(prepared.width, prepared.height, prepared.exif_rotation),
         )
-        return self._with_label(empty, prepared, prompt)
+        return self._with_label(empty, prepared, prompt, source=image)
 
     def _label_provider(self) -> StructuredProvider | None:
         """The provider that transcribes labels: its own, else the fallback or API backend."""
@@ -218,8 +223,34 @@ class Reader:
         provider = self._fallback if self._local is not None else self._backend
         return provider if isinstance(provider, StructuredProvider) else None
 
+    def _ocr_lines(
+        self, result: ReadResult, source: ImageSource
+    ) -> tuple[list[tuple[str, float]], float | None]:
+        """The local recognizer's lines on the photo, for label hints, and the time taken.
+
+        Reuses the open reading's lines when the tags were read with it; never raises.
+        """
+        if self._local is None or not self._label_ocr_hints:
+            return [], None
+        if result.other_texts:
+            return [(other.text, other.confidence) for other in result.other_texts], None
+        start = time.perf_counter()
+        try:
+            prepared = prepare(source, max_side=LOCAL_MAX_SIDE)
+            _, plain = self._local.read_all(prepared.image, self._profile)
+        except Exception as error:  # hints are optional: the label is read without them
+            logger.warning("text recognition for label hints failed: %s", error)
+            return [], None
+        lines = [(line.text, line.confidence) for line in plain]
+        return lines, round((time.perf_counter() - start) * 1000, 1)
+
     def _with_label(
-        self, result: ReadResult, image: ImageSource | PreparedImage, prompt: str | None
+        self,
+        result: ReadResult,
+        image: ImageSource | PreparedImage,
+        prompt: str | None,
+        *,
+        source: ImageSource,
     ) -> ReadResult:
         """``result`` with the label transcribed; a failure is reported, never raised."""
         prompt_name = DEFAULT_PROMPT_NAME if prompt is None else CUSTOM_PROMPT_NAME
@@ -230,6 +261,7 @@ class Reader:
                 label=LabelReading(provider="none", prompt=prompt_name, error="unavailable"),
             )
         asked = f"{provider.name}:{provider.model}"
+        lines, ocr_ms = self._ocr_lines(result, source)
         start = time.perf_counter()
         prepared = (
             image
@@ -242,7 +274,7 @@ class Reader:
             jpeg=encode_jpeg(photo),
             width=photo.width,
             height=photo.height,
-            instructions=build_label_instructions(self._profile, prompt),
+            instructions=build_label_instructions(self._profile, prompt, lines),
             schema=LABEL_SCHEMA,
         )
         billed = [] if result.api_usage is None else [result.api_usage]
@@ -261,6 +293,8 @@ class Reader:
             reading = LabelReading(provider=asked, prompt=prompt_name, error=error.reason)
         timings = dict(result.timings_ms)
         timings["label"] = round((time.perf_counter() - start) * 1000, 1)
+        if ocr_ms is not None:
+            timings["label_ocr"] = ocr_ms
         usage = ApiUsage(
             calls=sum(item.calls for item in billed) + 1,
             input_tokens=sum(item.input_tokens for item in billed) + answer.usage.input_tokens,

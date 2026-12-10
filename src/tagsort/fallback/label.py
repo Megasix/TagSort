@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from collections.abc import Iterable, Sequence
 
 from tagsort.errors import ProviderError
 from tagsort.profile import Profile
@@ -24,7 +25,9 @@ __all__ = [
     "LABEL_SCHEMA",
     "LABEL_TERMS",
     "MAX_PROMPT_CHARS",
+    "OCR_HINT_LINES",
     "build_label_instructions",
+    "ocr_hint_lines",
     "parse_label",
 ]
 
@@ -34,6 +37,40 @@ DEFAULT_PROMPT_NAME = "darwin-core@4"
 CUSTOM_PROMPT_NAME = "custom"
 
 MAX_PROMPT_CHARS = 8000
+
+OCR_HINT_LINES = 60
+"""Most text recognition lines sent with the photo as hints (:func:`ocr_hint_lines`)."""
+
+_OCR_HINTS = """\
+## Text recognition lines (unreliable)
+A text recognizer also read the lines below on this photo, each with its confidence from \
+0 to 1. It often misreads handwriting, cuts or merges lines, misses lines, and reads \
+scale cards, rulers and printed headers too. Read the labels in the photo yourself. Use \
+these lines only to confirm a reading you are unsure of, for example a faded or cramped \
+word; never take a value from a line that the photo does not show, and never let a line \
+override what you clearly see.
+"""
+
+
+def ocr_hint_lines(lines: Iterable[tuple[str, float]]) -> list[tuple[str, float]]:
+    """The text recognition lines worth sending as hints, in the order given.
+
+    Keeps lines with at least three letters or digits (not a ruler's lone numbers), once
+    each, at most :data:`OCR_HINT_LINES`, with confidences clamped to [0, 1].
+    """
+    kept: list[tuple[str, float]] = []
+    seen: set[str] = set()
+    for text, confidence in lines:
+        line = " ".join(text.split())
+        if len(re.findall(r"\w", line)) < 3 or line in seen:
+            continue
+        seen.add(line)
+        kept.append((line, min(1.0, max(0.0, float(confidence)))))
+        if len(kept) == OCR_HINT_LINES:
+            break
+    return kept
+
+
 """Longest label prompt accepted, to keep requests and their cost bounded."""
 
 MAX_VALUE_CHARS = 2000
@@ -237,13 +274,19 @@ of habitat.
 """
 
 
-def build_label_instructions(profile: Profile, prompt: str | None = None) -> str:
+def build_label_instructions(
+    profile: Profile,
+    prompt: str | None = None,
+    ocr_lines: Sequence[tuple[str, float]] = (),
+) -> str:
     """Return the instructions sent with the whole photo for label transcription.
 
     Args:
         profile: The collection's profile; its patterns help report the tag.
         prompt: The calling app's label prompt, replacing :data:`DEFAULT_PROMPT`; the
             opening (the tag) and the closing (the answer's form) stay TagSort's.
+        ocr_lines: Lines a local text recognizer read on the photo, with their
+            confidence, sent as unreliable hints (:func:`ocr_hint_lines` picks them).
 
     Raises:
         ValueError: If ``prompt`` is empty or longer than :data:`MAX_PROMPT_CHARS`.
@@ -254,6 +297,15 @@ def build_label_instructions(profile: Profile, prompt: str | None = None) -> str
             raise ValueError("the label prompt is empty")
         if len(prompt) > MAX_PROMPT_CHARS:
             raise ValueError(f"the label prompt is longer than {MAX_PROMPT_CHARS} characters")
+    lines = ocr_hint_lines(ocr_lines)
+    hints = (
+        "\n"
+        + _OCR_HINTS
+        + "\n".join(f"- {text} ({confidence:.2f})" for text, confidence in lines)
+        + "\n"
+        if lines
+        else ""
+    )
     patterns = "\n".join(f"- {tag.id}: {tag.pattern}" for tag in profile.tags)
     formats = (
         f"In this collection, tag texts follow these regular expressions:\n{patterns}\n"
@@ -271,7 +323,7 @@ punctuation; never correct, complete or guess characters you cannot see. Empty s
 there is no tag or it cannot be read.
 {formats}
 {prompt or DEFAULT_PROMPT}
-
+{hints}
 ## Answer
 - "terms": only these Darwin Core terms, at most one entry per term: \
 {", ".join(LABEL_TERMS)}.

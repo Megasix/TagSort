@@ -32,14 +32,17 @@ known already (no tags read). The provider is the server's fallback (`TAGSORT_FA
 
 ## The prompt
 
-The instructions have three parts:
+The instructions have four parts:
 
 1. TagSort's opening: what the photo is, and the tag to report in `tag`, with the profile's
    patterns. The application compares it with the tags read.
 2. The label prompt: TagSort's Darwin Core prompt (`darwin-core@4`, `GET /v1/label/prompt`),
    or the application's own (`label_prompt`, at most 8,000 characters), reported as
    `custom`.
-3. TagSort's closing: the terms allowed and the answer's form.
+3. With a local backend, the lines its text recognizer read on the photo, each with its
+   confidence, as unreliable hints (below). `Reader(..., label_ocr_hints=False)` leaves
+   them out.
+4. TagSort's closing: the terms allowed and the answer's form.
 
 TagSort's prompt asks for normalized values (ISO 8601 dates, decimal degrees, meters, full
 English country names with their ISO code) with the text as written in `raw`, and the
@@ -68,6 +71,31 @@ backbone.
 
 `api_usage` counts the transcription with the other requests, and `timings_ms.label` its
 time.
+
+### Text recognition hints
+
+The local recognizer reads printed lines well and handwriting badly, often with a high
+confidence on a wrong reading ("Rana clamitaus" at 0.85), and it may miss a label entirely.
+So the provider always gets the photo; the lines, at most 60 with at least three letters
+or digits each, only help it confirm a word it is unsure of, and never override what it
+sees. A photo read with `open_reading` reuses its lines; otherwise the label request reads
+them once more (`timings_ms.label_ocr`).
+
+Measured on the 45 real photos below (2026-12-09, Gemini 3.5 Flash, two runs each; one
+collection, mostly handwritten labels: other collections may differ):
+
+| | Photo only | Photo and hints | Hints only, no photo |
+| --- | --- | --- | --- |
+| Default thinking, photos without a mistake | 36, 37 of 45 | 38, 39 of 45 | 16 of 45 |
+| Minimal thinking, photos without a mistake | 37, 31 of 45 | 38, 40 of 45 | |
+| Output tokens a photo, default / minimal | about 2,250 / 460 | about 2,200 / 450 | |
+
+The hints add about 220 input tokens. With them, minimal thinking was as accurate as the
+default and steadier than minimal thinking without them, for about a fifth of the output
+tokens, which make most of the bill. Sending the hints without the photo saved little
+(output tokens stayed the same) and copied the recognizer's mistakes.
+`GeminiProvider(thinking_level="minimal")`, or `TAGSORT_LABEL_THINKING=minimal` on the
+server, asks for it.
 
 ## Cost and privacy
 

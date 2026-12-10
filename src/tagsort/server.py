@@ -14,6 +14,9 @@ deployment:
 ``TAGSORT_LABEL_FALLBACK``  Optional vision API that transcribes whole labels, when it
                             should differ from ``TAGSORT_FALLBACK`` (a larger model, for
                             example ``gemini:gemini-3.5-flash``). Default: the fallback.
+``TAGSORT_LABEL_THINKING``  Optional reasoning level of a Gemini label provider:
+                            ``minimal``, ``low``, ``medium`` or ``high``. Default: the
+                            model's own.
 ``TAGSORT_PROFILES``        Optional folder of profiles (``*.json``), usable by name.
 ``TAGSORT_MAX_UPLOAD_MB``   Largest accepted photo, default 25.
 ``TAGSORT_CONCURRENCY``     Photos read at the same time, default the number of CPUs.
@@ -83,6 +86,7 @@ class ServerConfig:
     model: str = SERVER_MODEL
     fallback: str | None = None
     label_fallback: str | None = None
+    label_thinking: str | None = None
     profiles: dict[str, Profile] = field(default_factory=dict)
     max_upload_bytes: int = 25 * 1024 * 1024
     concurrency: int = field(default_factory=usable_cpus)
@@ -121,6 +125,7 @@ class ServerConfig:
             model=env.get("TAGSORT_MODEL") or SERVER_MODEL,
             fallback=env.get("TAGSORT_FALLBACK") or None,
             label_fallback=env.get("TAGSORT_LABEL_FALLBACK") or None,
+            label_thinking=env.get("TAGSORT_LABEL_THINKING") or None,
             profiles=profiles,
             max_upload_bytes=int(float(env.get("TAGSORT_MAX_UPLOAD_MB", "25")) * 1024 * 1024),
             concurrency=max(int(env.get("TAGSORT_CONCURRENCY", "0")) or usable_cpus(), 1),
@@ -180,7 +185,11 @@ def create_app(
         if config.fallback:
             state["fallback"] = (fallback_factory or _default_fallback)(config.fallback)
         if config.label_fallback:
-            state["label_fallback"] = (fallback_factory or _default_fallback)(config.label_fallback)
+            state["label_fallback"] = (
+                fallback_factory(config.label_fallback)
+                if fallback_factory
+                else _default_fallback(config.label_fallback, thinking=config.label_thinking)
+            )
         state["slots"] = asyncio.Semaphore(config.concurrency)
         yield
         for name in ("fallback", "label_fallback"):
@@ -388,12 +397,14 @@ def _profile(text: object, name: object, known: dict[str, Profile]) -> Profile:
     raise _ApiError(400, "invalid_request", "give a profile (JSON) or a profile_name")
 
 
-def _default_fallback(spec: str) -> VisionProvider:
+def _default_fallback(spec: str, *, thinking: str | None = None) -> VisionProvider:
     import tagsort
 
     name, _, model = spec.partition(":")
     if name not in _KEY_VARIABLES:
         raise TagSortError(f"unknown fallback provider {name!r}")
+    if thinking is not None and name != "gemini":
+        raise TagSortError("TAGSORT_LABEL_THINKING applies to a gemini label provider only")
     key = os.environ.get(_KEY_VARIABLES[name])
     if not key:
         raise TagSortError(f"{_KEY_VARIABLES[name]} is not set for the {name} fallback")
@@ -403,7 +414,10 @@ def _default_fallback(spec: str) -> VisionProvider:
         "gemini": "Gemini",
         "openai": "OpenAI",
     }
-    provider: VisionProvider = getattr(tagsort, f"{class_name[name]}Provider")(
-        api_key=key, model=model or None
-    )
+    options: dict[str, Any] = {"api_key": key, "model": model or None}
+    if thinking is not None:
+        if thinking not in ("minimal", "low", "medium", "high"):
+            raise TagSortError("TAGSORT_LABEL_THINKING must be minimal, low, medium or high")
+        options["thinking_level"] = thinking
+    provider: VisionProvider = getattr(tagsort, f"{class_name[name]}Provider")(**options)
     return provider
