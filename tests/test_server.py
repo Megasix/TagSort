@@ -520,3 +520,22 @@ def test_the_label_provider_comes_from_the_environment() -> None:
     )
     assert config.label_fallback == "gemini:gemini-3.5-flash"
     assert ServerConfig.from_env({"TAGSORT_ALLOW_NO_TOKEN": "1"}).label_fallback is None
+
+
+def test_the_label_provider_may_think_less(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tagsort import GeminiProvider
+    from tagsort.server import _default_fallback
+
+    config = ServerConfig.from_env(
+        {"TAGSORT_ALLOW_NO_TOKEN": "1", "TAGSORT_LABEL_THINKING": "minimal"}
+    )
+    assert config.label_thinking == "minimal"
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    provider = _default_fallback("gemini:gemini-3.5-flash", thinking="minimal")
+    assert isinstance(provider, GeminiProvider)
+    assert provider.thinking_level == "minimal"
+    with pytest.raises(TagSortError, match="gemini label provider only"):
+        _default_fallback("openai", thinking="minimal")
+    with pytest.raises(TagSortError, match="minimal, low, medium or high"):
+        _default_fallback("gemini", thinking="none")

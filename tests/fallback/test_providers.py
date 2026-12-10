@@ -211,6 +211,18 @@ def test_gemini_request_shape() -> None:
     assert tag.box == (200.0, 100.0, 400.0, 300.0)
     # Thinking tokens are billed as output.
     assert answer.usage.output_tokens == 80
+    assert "thinkingConfig" not in body["generationConfig"]
+
+
+def test_gemini_thinking_level() -> None:
+    recorder = Recorder(httpx.Response(200, json=gemini_ok()))
+    provider = recorder.provider(GeminiProvider, thinking_level="minimal")
+    assert isinstance(provider, GeminiProvider)
+    assert provider.thinking_level == "minimal"
+    provider.read(REQUEST)
+    assert recorder.body()["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "minimal"}
+    with pytest.raises(ValueError, match="thinking_level"):
+        GeminiProvider(api_key=KEY, thinking_level="none")  # type: ignore[arg-type]
 
 
 def test_deepseek_request_shape() -> None:

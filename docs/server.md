@@ -40,6 +40,7 @@ Errors have a stable shape, `{"error": {"code": "...", "message": "..."}}`, with
 | `TAGSORT_MODEL` | `ppocrv6-small` | Local model (the Docker image holds `ppocrv6-tiny` and `ppocrv6-small`) |
 | `TAGSORT_FALLBACK` | off | Vision API for doubtful tags, `provider[:model]`, for example `gemini`; only tag crops are sent |
 | `TAGSORT_LABEL_FALLBACK` | the fallback | Vision API that transcribes whole labels when asked (`docs/label.md`), when it should be another model, for example `gemini:gemini-3.5-flash` |
+| `TAGSORT_LABEL_THINKING` | the model's own | Reasoning level of a Gemini label provider: `minimal`, `low`, `medium` or `high` (`docs/label.md`) |
 | `GEMINI_API_KEY`, ... | | Key of the fallback provider |
 | `TAGSORT_PROFILES` | unset | Folder of profiles (`*.json`), usable as `profile_name` |
 | `TAGSORT_MAX_UPLOAD_MB` | 25 | Largest accepted photo |
