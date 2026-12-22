@@ -50,7 +50,22 @@ A code whose content fits no kind of tag is not a tag. With
 [open reading](open-reading.md), it comes back in `other_texts`, with confidence 1 and a
 guess of what it is, so an application can show it to a person.
 
-## Cost
+## Safe content
+
+A code holds whatever its printer put in it: a URL, a vCard, several lines, or characters
+meant to fool a person. Before a code's content is matched, returned or stored, whichever
+decoder read it, TagSort makes it one line of visible text (`safe_code_text`):
+
+- line breaks, tabs and other spaces become single spaces;
+- invisible characters are dropped: controls, zero-width and bidirectional marks (which can
+  make `\u202egpj.exe` show as `exe.jpg`), private-use and unassigned code points;
+- the text is normalized to NFC and cut at 500 characters, ending with `…`;
+- a code holding binary data (an image, an encrypted payload) is left out.
+
+TagSort never escapes for HTML, CSV or any other format: an application shows and exports
+a code's text as it does any other text, escaped for its own output. A URL in a code is
+only text; an application should not open it without a person choosing to.
+
 
 Decoding takes about 20 ms for a 2048-pixel photo on a laptop CPU (`timings_ms.codes` with
 a local backend). With a vision API it costs nothing more: the codes are decoded locally,

@@ -16,6 +16,9 @@ separately: a breaking change creates a new major version of the schema.
 
 ### Added
 
+- A decoded barcode or 2D code is made safe before it is matched or returned
+  (`safe_code_text`): one line, no controls, zero-width or bidirectional characters, NFC,
+  at most 500 characters; binary codes are left out. See `docs/barcodes.md`.
 - Label transcription reads the application's own fields besides the Darwin Core terms
   (`Reader.read(..., label_fields=...)`, `Reader.read_label(..., fields=...)`, the server's
   `label_fields`): at most 20 keys, each with a one-line description; their values come

@@ -33,6 +33,7 @@ from tagsort.pipeline.codes import (
     DecodedCode,
     ZxingDecoder,
     fit_code,
+    safe_code_text,
     zxing_installed,
 )
 from tagsort.pipeline.confusables import other_kind_readings
@@ -469,12 +470,16 @@ class Reader:
             return [], []
         tags: list[Tag] = []
         others: list[OtherText] = []
-        for code in self._codes.decode(prepared.image):
+        for decoded in self._codes.decode(prepared.image):
+            # Whatever decoded it, a code's content is made safe before anything uses it.
+            text = safe_code_text(decoded.text)
+            if not text:
+                continue
+            code = replace(decoded, text=text)
             fits = fit_code(code.text, self._profile)
             if fits:
                 tags.append(self._code_tag(code, fits, prepared))
             else:
-                text = " ".join(code.text.split())
                 likelihood, kind = tag_likelihood(text)
                 others.append(
                     OtherText(

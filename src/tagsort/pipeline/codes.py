@@ -5,12 +5,16 @@ text (or a part of it, such as the last segment of a URL) fits the profile becom
 accepted tag with source ``barcode``; others are returned as other texts when open
 reading is on. Decoding uses zxing-cpp (Apache 2.0): 1D barcodes, QR, Data Matrix, Aztec
 and PDF417.
+
+A code's content is whatever its printer put in it, so it is made safe to show before it
+leaves TagSort (:func:`safe_code_text`): one line of visible characters, bounded in length.
 """
 
 from __future__ import annotations
 
 import importlib.util
 import re
+import unicodedata
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
@@ -18,7 +22,42 @@ from PIL import Image
 
 from tagsort.profile import Profile
 
-__all__ = ["CodeDecoder", "DecodedCode", "ZxingDecoder", "fit_code", "zxing_installed"]
+__all__ = [
+    "MAX_CODE_CHARS",
+    "CodeDecoder",
+    "DecodedCode",
+    "ZxingDecoder",
+    "fit_code",
+    "safe_code_text",
+    "zxing_installed",
+]
+
+MAX_CODE_CHARS = 500
+"""Longest code content returned; a longer one is cut and ends with an ellipsis."""
+
+# Control, format (zero-width, bidirectional overrides, soft hyphen…), surrogate,
+# private-use and unassigned characters: invisible, or able to disguise the text around.
+_UNSAFE_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Cn"})
+
+
+def safe_code_text(text: str) -> str:
+    """A decoded code's content as safe to show and store: one line of visible text.
+
+    Normalizes to NFC, turns line breaks, tabs and other spaces into single spaces, drops
+    invisible characters (controls, zero-width and bidirectional marks, private-use and
+    unassigned code points) so the text cannot hide or reorder what a person sees, and
+    cuts it at :data:`MAX_CODE_CHARS` characters with an ellipsis. Never escapes for a
+    markup language: applications still escape it as they do any text.
+    """
+    kept = (
+        " " if char.isspace() else char
+        for char in unicodedata.normalize("NFC", text)
+        if char.isspace() or unicodedata.category(char) not in _UNSAFE_CATEGORIES
+    )
+    line = " ".join("".join(kept).split())
+    if len(line) > MAX_CODE_CHARS:
+        line = line[: MAX_CODE_CHARS - 1].rstrip() + "\u2026"
+    return line
 
 
 def zxing_installed() -> bool:
@@ -66,7 +105,8 @@ class ZxingDecoder:
         codes = []
         for found in zxingcpp.read_barcodes(image.convert("L")):
             text = found.text.strip()
-            if not found.valid or not text:
+            # Binary content (an image, an encrypted payload) is not text to show.
+            if not found.valid or not text or found.content_type == zxingcpp.ContentType.Binary:
                 continue
             p = found.position
             corners = (p.top_left, p.top_right, p.bottom_right, p.bottom_left)
