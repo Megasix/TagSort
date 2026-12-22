@@ -53,7 +53,9 @@ from tagsort.fallback.label import (
     DEFAULT_PROMPT,
     DEFAULT_PROMPT_NAME,
     LABEL_TERMS,
+    MAX_LABEL_FIELDS,
     MAX_PROMPT_CHARS,
+    check_label_fields,
 )
 from tagsort.models import ModelError, available_models, load_manifest, model_files
 from tagsort.pipeline.local import LocalPipeline
@@ -143,6 +145,7 @@ class _PhotoForm:
     open_reading: bool
     label: bool
     label_prompt: str | None
+    label_fields: dict[str, str]
 
 
 class _ApiError(Exception):
@@ -272,13 +275,14 @@ def create_app(
         if (
             length is not None
             and length.isdigit()
-            and int(length) > config.max_upload_bytes + 65536 + MAX_PROMPT_CHARS * 4
+            and int(length)
+            > config.max_upload_bytes + 65536 + (MAX_PROMPT_CHARS + MAX_LABEL_FIELDS * 400) * 4
         ):
             raise _ApiError(
                 413, "too_large", f"photos are limited to {config.max_upload_bytes} bytes"
             )
         try:
-            form = await request.form(max_files=1, max_fields=6)
+            form = await request.form(max_files=1, max_fields=7)
         except Exception as error:  # malformed multipart bodies raise various errors
             raise _ApiError(
                 400, "invalid_request", f"expected multipart/form-data: {error}"
@@ -293,6 +297,7 @@ def create_app(
             open_reading = form.get("open_reading") in ("1", "true")
             label = form.get("label") in ("1", "true")
             prompt_field = form.get("label_prompt")
+            fields_field = form.get("label_fields")
         finally:
             await form.close()
         if len(data) > config.max_upload_bytes:
@@ -312,6 +317,7 @@ def create_app(
             open_reading=open_reading,
             label=label,
             label_prompt=prompt or None,
+            label_fields=_label_fields(fields_field),
         )
 
     async def run(read: Callable[[], ReadResult]) -> ReadResult:
@@ -333,14 +339,21 @@ def create_app(
         form = await photo_form(request)
         reader = reader_for(form.profile, form.open_reading)
         result = await run(
-            lambda: reader.read(form.data, label=form.label, label_prompt=form.label_prompt)
+            lambda: reader.read(
+                form.data,
+                label=form.label,
+                label_prompt=form.label_prompt,
+                label_fields=form.label_fields,
+            )
         )
         return JSONResponse(result.to_dict())
 
     async def label(request: Request) -> JSONResponse:
         form = await photo_form(request)
         reader = reader_for(form.profile)
-        result = await run(lambda: reader.read_label(form.data, prompt=form.label_prompt))
+        result = await run(
+            lambda: reader.read_label(form.data, prompt=form.label_prompt, fields=form.label_fields)
+        )
         return JSONResponse(result.to_dict())
 
     async def label_prompt(request: Request) -> JSONResponse:
@@ -376,6 +389,29 @@ def create_app(
         lifespan=lifespan,
         exception_handlers={_ApiError: api_error, Exception: internal_error},
     )
+
+
+def _label_fields(field: object) -> dict[str, str]:
+    """The ``label_fields`` form field: a JSON list of ``{"key", "description"}``."""
+    if field is None or (isinstance(field, str) and not field.strip()):
+        return {}
+    try:
+        items = json.loads(field) if isinstance(field, str) else None
+        if not isinstance(items, list):
+            raise ValueError("label_fields must be a JSON list")
+        fields: dict[str, str] = {}
+        for item in items:
+            if not isinstance(item, dict) or set(item) != {"key", "description"}:
+                raise ValueError('each label field must be {"key", "description"}')
+            key, description = item["key"], item["description"]
+            if not isinstance(key, str) or not isinstance(description, str):
+                raise ValueError("a label field's key and description must be strings")
+            if key in fields:
+                raise ValueError(f"label field {key!r} is given twice")
+            fields[key] = description
+        return dict(check_label_fields(fields))
+    except ValueError as error:
+        raise _ApiError(400, "invalid_request", str(error)) from None
 
 
 def _profile(text: object, name: object, known: dict[str, Profile]) -> Profile:

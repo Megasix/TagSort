@@ -32,17 +32,18 @@ known already (no tags read). The provider is the server's fallback (`TAGSORT_FA
 
 ## The prompt
 
-The instructions have four parts:
+The instructions have five parts:
 
 1. TagSort's opening: what the photo is, and the tag to report in `tag`, with the profile's
    patterns. The application compares it with the tags read.
 2. The label prompt: TagSort's Darwin Core prompt (`darwin-core@4`, `GET /v1/label/prompt`),
    or the application's own (`label_prompt`, at most 8,000 characters), reported as
    `custom`.
-3. With a local backend, the lines its text recognizer read on the photo, each with its
+3. The application's own fields, if it asks for any (below).
+4. With a local backend, the lines its text recognizer read on the photo, each with its
    confidence, as unreliable hints (below). `Reader(..., label_ocr_hints=False)` leaves
    them out.
-4. TagSort's closing: the terms allowed and the answer's form.
+5. TagSort's closing: the terms allowed and the answer's form.
 
 TagSort's prompt asks for normalized values (ISO 8601 dates, decimal degrees, meters, full
 English country names with their ISO code) with the text as written in `raw`, and the
@@ -71,6 +72,28 @@ backbone.
 
 `api_usage` counts the transcription with the other requests, and `timings_ms.label` its
 time.
+
+### The application's own fields
+
+A collection often records what no Darwin Core term holds: a host plant, a trap, a drawer
+or an internal code. The application names these fields, each with a one-line description
+of what to read, and TagSort asks the provider for them besides the terms:
+
+```python
+reader.read_label(photo, fields={"hostPlant": "the plant the insect was collected on"})
+```
+
+Over HTTP, `label_fields` is a JSON list:
+`[{"key": "hostPlant", "description": "the plant the insect was collected on"}]`.
+
+- At most 20 fields. A key is a letter then letters, digits or underscores (at most 40),
+  unique whatever its case, and never a Darwin Core term (those are read as terms
+  anyway). A description is one line of at most 300 characters.
+- The values come back in `additional_fields` under the keys as asked, first, one per
+  field (the most confident when the provider gives two), with the same `value`, `raw`
+  and `confidence`. Other free keys follow as before.
+- The answer's schema does not change, and the fields work with TagSort's prompt or the
+  application's own. Each field adds a few output tokens when the label shows it.
 
 ### Text recognition hints
 
