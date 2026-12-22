@@ -18,7 +18,13 @@ from tagsort import (
     VisionRequest,
 )
 from tagsort.fallback.base import BoxFormat
-from tagsort.pipeline.codes import DecodedCode, ZxingDecoder, fit_code
+from tagsort.pipeline.codes import (
+    MAX_CODE_CHARS,
+    DecodedCode,
+    ZxingDecoder,
+    fit_code,
+    safe_code_text,
+)
 from tagsort.pipeline.local import LineReading, LocalPipeline, PlainLine
 
 PROFILE = Profile.from_dict(
@@ -200,3 +206,68 @@ def test_codes_also_come_first_with_an_api_backend() -> None:
     )
     result = Reader(PROFILE, backend=api).read(photo("GJ07470"))
     assert [(tag.text, tag.source) for tag in result.tags] == [("GJ07470", "barcode")]
+
+
+QUAD = ((1.0, 1.0), (5.0, 1.0), (5.0, 5.0), (1.0, 5.0))
+
+
+@dataclass
+class Fixed:
+    texts: tuple[str, ...]
+
+    def decode(self, image: Image.Image) -> list[DecodedCode]:
+        return [DecodedCode(text, "QR Code", QUAD, 0.0) for text in self.texts]
+
+
+def test_code_content_is_one_line_of_visible_text() -> None:
+    assert safe_code_text("BEGIN:VCARD\r\nFN:A. Curator\r\nEND:VCARD") == (
+        "BEGIN:VCARD FN:A. Curator END:VCARD"
+    )
+    # Bidirectional overrides and zero-width characters could disguise the text.
+    assert safe_code_text("https://example.org/\u202egpj.exe") == "https://example.org/gpj.exe"
+    assert safe_code_text("GJ\u200b02948\u2060\ufeff") == "GJ02948"
+    assert safe_code_text("a\x00b\x1bc\x7fd\x85e") == "abcd e"
+    assert safe_code_text("\ue000private\U000e0001") == "private"
+    # NFC: a decomposed accent becomes one character.
+    assert safe_code_text("re\u0301colte") == "r\u00e9colte"
+    assert safe_code_text("\u200b \n ") == ""
+
+
+def test_long_code_content_is_cut_with_an_ellipsis() -> None:
+    text = safe_code_text("x" * 5000)
+    assert len(text) == MAX_CODE_CHARS
+    assert text.endswith("\u2026")
+    assert safe_code_text("y" * MAX_CODE_CHARS) == "y" * MAX_CODE_CHARS
+
+
+def test_every_decoder_s_content_is_made_safe_before_use() -> None:
+    blank = Image.new("RGB", (100, 100), "white")
+    reader = Reader(
+        PROFILE,
+        backend=StubPipeline(),
+        codes=Fixed(("GJ\u200b00001", "\u202eevil\nline", "\u200b")),
+        open_reading=True,
+    )
+    result = reader.read(blank)
+    assert [tag.text for tag in result.tags] == ["GJ00001"]
+    assert [other.text for other in result.other_texts] == ["evil line"]
+
+
+def test_binary_codes_are_left_out() -> None:
+    try:
+        image = photo_bytes(bytes(range(256)))
+    except (TypeError, ValueError):  # a zxing-cpp that cannot write binary codes
+        pytest.skip("zxing-cpp cannot create a binary code")
+    found = zxingcpp.read_barcodes(image.convert("L"))
+    assert found
+    assert found[0].content_type == zxingcpp.ContentType.Binary
+    assert ZxingDecoder().decode(image) == []
+
+
+def photo_bytes(content: bytes) -> Image.Image:
+    code = np.asarray(
+        zxingcpp.create_barcode(content, zxingcpp.BarcodeFormat.QRCode).to_image(scale=6)
+    )
+    canvas = Image.new("RGB", (900, 900), "white")
+    canvas.paste(Image.fromarray(code).convert("RGB"), (100, 100))
+    return canvas
