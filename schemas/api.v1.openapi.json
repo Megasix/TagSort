@@ -99,6 +99,11 @@
                     "description": "The app's own label prompt, replacing TagSort's Darwin Core prompt (GET /v1/label/prompt); at most 8000 characters. The answer's schema stays TagSort's.",
                     "type": "string",
                     "maxLength": 8000
+                  },
+                  "label_fields": {
+                    "description": "The app's own fields to read besides the Darwin Core terms: a JSON list of at most 20 {\"key\", \"description\"} objects. A key is a letter then letters, digits or underscores (at most 40), unique whatever its case and never a Darwin Core term; a description says in one line, at most 300 characters, what to read. Values come back first in label.additional_fields, under these keys.",
+                    "type": "string",
+                    "contentMediaType": "application/json"
                   }
                 }
               }
@@ -148,6 +153,11 @@
                     "description": "The app's own label prompt, replacing TagSort's Darwin Core prompt (GET /v1/label/prompt); at most 8000 characters. The answer's schema stays TagSort's.",
                     "type": "string",
                     "maxLength": 8000
+                  },
+                  "label_fields": {
+                    "description": "The app's own fields to read besides the Darwin Core terms: a JSON list of at most 20 {\"key\", \"description\"} objects. A key is a letter then letters, digits or underscores (at most 40), unique whatever its case and never a Darwin Core term; a description says in one line, at most 300 characters, what to read. Values come back first in label.additional_fields, under these keys.",
+                    "type": "string",
+                    "contentMediaType": "application/json"
                   }
                 }
               }

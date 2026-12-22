@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import time
 from collections import deque
-from collections.abc import Generator, Iterable
+from collections.abc import Generator, Iterable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import replace
 from typing import Literal
@@ -24,6 +24,7 @@ from tagsort.fallback.label import (
     DEFAULT_PROMPT_NAME,
     LABEL_SCHEMA,
     build_label_instructions,
+    check_label_fields,
     parse_label,
 )
 from tagsort.fallback.prompt import ANSWER_SCHEMA, build_instructions
@@ -171,7 +172,12 @@ class Reader:
         return self._profile
 
     def read(
-        self, image: ImageSource, *, label: bool = False, label_prompt: str | None = None
+        self,
+        image: ImageSource,
+        *,
+        label: bool = False,
+        label_prompt: str | None = None,
+        label_fields: Mapping[str, str] | None = None,
     ) -> ReadResult:
         """Find and read every tag in ``image``.
 
@@ -182,29 +188,43 @@ class Reader:
                 it fails, ``result.label`` says why and the tags are returned as usual.
             label_prompt: The app's own label prompt instead of TagSort's Darwin Core
                 prompt; the answer's schema stays TagSort's.
+            label_fields: The app's own fields to read besides the Darwin Core terms, key
+                to a one-line description of what to read; they come back in
+                ``result.label.additional`` under these keys, first.
 
         Raises:
             ImageError: If the image cannot be decoded.
             ProviderError: If the vision API backend fails or returns an unusable answer
                 (never because of label transcription).
-            ValueError: If ``label_prompt`` is empty or too long.
+            ValueError: If ``label_prompt`` is empty or too long, or ``label_fields`` are
+                invalid (:func:`~tagsort.fallback.label.check_label_fields`).
         """
+        fields = dict(check_label_fields(label_fields or {}))  # checked first
         if label_prompt is not None:
-            build_label_instructions(self._profile, label_prompt)  # checks it first
+            build_label_instructions(self._profile, label_prompt)
         result = self._read_tags(image)
         if not label:
             return result
-        return self._with_label(result, image, label_prompt, source=image)
+        return self._with_label(result, image, label_prompt, fields, source=image)
 
-    def read_label(self, image: ImageSource, *, prompt: str | None = None) -> ReadResult:
+    def read_label(
+        self,
+        image: ImageSource,
+        *,
+        prompt: str | None = None,
+        fields: Mapping[str, str] | None = None,
+    ) -> ReadResult:
         """Transcribe the label only, for photos whose tag is known already.
 
         The result has no tags; ``result.label`` holds the transcription or why it failed.
+        ``prompt`` and ``fields`` are as ``label_prompt`` and ``label_fields`` of
+        :meth:`read`.
 
         Raises:
             ImageError: If the image cannot be decoded.
-            ValueError: If ``prompt`` is empty or too long.
+            ValueError: If ``prompt`` is empty or too long, or ``fields`` are invalid.
         """
+        own = dict(check_label_fields(fields or {}))
         if prompt is not None:
             build_label_instructions(self._profile, prompt)
         provider = self._label_provider()
@@ -214,7 +234,7 @@ class Reader:
             model_version=f"{provider.name}:{provider.model}" if provider else "none",
             image=ImageInfo(prepared.width, prepared.height, prepared.exif_rotation),
         )
-        return self._with_label(empty, prepared, prompt, source=image)
+        return self._with_label(empty, prepared, prompt, own, source=image)
 
     def _label_provider(self) -> StructuredProvider | None:
         """The provider that transcribes labels: its own, else the fallback or API backend."""
@@ -249,6 +269,7 @@ class Reader:
         result: ReadResult,
         image: ImageSource | PreparedImage,
         prompt: str | None,
+        fields: Mapping[str, str],
         *,
         source: ImageSource,
     ) -> ReadResult:
@@ -274,7 +295,7 @@ class Reader:
             jpeg=encode_jpeg(photo),
             width=photo.width,
             height=photo.height,
-            instructions=build_label_instructions(self._profile, prompt, lines),
+            instructions=build_label_instructions(self._profile, prompt, lines, fields),
             schema=LABEL_SCHEMA,
         )
         billed = [] if result.api_usage is None else [result.api_usage]
@@ -286,7 +307,10 @@ class Reader:
             return replace(result, label=reading)
         try:
             reading = parse_label(
-                answer.text, provider=f"{provider.name}:{answer.model}", prompt=prompt_name
+                answer.text,
+                provider=f"{provider.name}:{answer.model}",
+                prompt=prompt_name,
+                fields=fields,
             )
         except ProviderError as error:
             logger.warning("label transcription failed: %s", error)

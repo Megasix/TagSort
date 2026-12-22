@@ -13,7 +13,8 @@ from __future__ import annotations
 import json
 import math
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import replace
 
 from tagsort.errors import ProviderError
 from tagsort.profile import Profile
@@ -24,9 +25,11 @@ __all__ = [
     "DEFAULT_PROMPT_NAME",
     "LABEL_SCHEMA",
     "LABEL_TERMS",
+    "MAX_LABEL_FIELDS",
     "MAX_PROMPT_CHARS",
     "OCR_HINT_LINES",
     "build_label_instructions",
+    "check_label_fields",
     "ocr_hint_lines",
     "parse_label",
 ]
@@ -37,9 +40,24 @@ DEFAULT_PROMPT_NAME = "darwin-core@4"
 CUSTOM_PROMPT_NAME = "custom"
 
 MAX_PROMPT_CHARS = 8000
+"""Longest label prompt accepted, to keep requests and their cost bounded."""
+
+MAX_LABEL_FIELDS = 20
+"""Most fields of its own an app may ask for (:func:`check_label_fields`)."""
+
+MAX_FIELD_DESCRIPTION_CHARS = 300
+
+_FIELD_KEY = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,39}")
 
 OCR_HINT_LINES = 60
 """Most text recognition lines sent with the photo as hints (:func:`ocr_hint_lines`)."""
+
+_FIELDS = """\
+## Fields of this collection
+Besides the terms, read these fields when the specimen's labels show them, each at most \
+once in "additional_fields" under exactly the key given, with the same rules as the terms: \
+never invent or guess, and leave out a field the labels do not show.
+"""
 
 _OCR_HINTS = """\
 ## Text recognition lines (unreliable)
@@ -70,8 +88,6 @@ def ocr_hint_lines(lines: Iterable[tuple[str, float]]) -> list[tuple[str, float]
             break
     return kept
 
-
-"""Longest label prompt accepted, to keep requests and their cost bounded."""
 
 MAX_VALUE_CHARS = 2000
 MAX_RAW_TEXT_CHARS = 20000
@@ -274,10 +290,51 @@ of habitat.
 """
 
 
+def check_label_fields(fields: Mapping[str, str]) -> tuple[tuple[str, str], ...]:
+    """Validate the app's own label fields: key and description pairs, in order.
+
+    A key is a letter then letters, digits or underscores (at most 40), unique whatever
+    its case and never one of :data:`LABEL_TERMS` (those are read as terms anyway); a
+    description says in one line, at most 300 characters, what to read.
+
+    Raises:
+        ValueError: If there are more than :data:`MAX_LABEL_FIELDS` fields, or a key or a
+            description is invalid.
+    """
+    if len(fields) > MAX_LABEL_FIELDS:
+        raise ValueError(f"at most {MAX_LABEL_FIELDS} label fields may be asked for")
+    terms = {term.casefold() for term in LABEL_TERMS}
+    seen: set[str] = set()
+    checked: list[tuple[str, str]] = []
+    for key, description in fields.items():
+        if not isinstance(key, str) or not _FIELD_KEY.fullmatch(key):
+            raise ValueError(
+                f"label field key {key!r} must be a letter then letters, digits or "
+                "underscores, at most 40"
+            )
+        folded = key.casefold()
+        if folded in terms:
+            raise ValueError(f"label field {key!r} is a Darwin Core term, read as a term")
+        if folded in seen:
+            raise ValueError(f"label field {key!r} is given twice")
+        seen.add(folded)
+        text = " ".join(description.split()) if isinstance(description, str) else ""
+        if not text:
+            raise ValueError(f"label field {key!r} has no description")
+        if len(text) > MAX_FIELD_DESCRIPTION_CHARS:
+            raise ValueError(
+                f"label field {key!r}: its description is longer than "
+                f"{MAX_FIELD_DESCRIPTION_CHARS} characters"
+            )
+        checked.append((key, text))
+    return tuple(checked)
+
+
 def build_label_instructions(
     profile: Profile,
     prompt: str | None = None,
     ocr_lines: Sequence[tuple[str, float]] = (),
+    fields: Mapping[str, str] | None = None,
 ) -> str:
     """Return the instructions sent with the whole photo for label transcription.
 
@@ -287,9 +344,13 @@ def build_label_instructions(
             opening (the tag) and the closing (the answer's form) stay TagSort's.
         ocr_lines: Lines a local text recognizer read on the photo, with their
             confidence, sent as unreliable hints (:func:`ocr_hint_lines` picks them).
+        fields: The app's own fields to read besides the terms, key to description
+            (:func:`check_label_fields`); they come back in ``additional_fields`` under
+            these keys.
 
     Raises:
-        ValueError: If ``prompt`` is empty or longer than :data:`MAX_PROMPT_CHARS`.
+        ValueError: If ``prompt`` is empty or longer than :data:`MAX_PROMPT_CHARS`, or
+            ``fields`` are invalid.
     """
     if prompt is not None:
         prompt = prompt.strip()
@@ -297,6 +358,10 @@ def build_label_instructions(
             raise ValueError("the label prompt is empty")
         if len(prompt) > MAX_PROMPT_CHARS:
             raise ValueError(f"the label prompt is longer than {MAX_PROMPT_CHARS} characters")
+    own = check_label_fields(fields or {})
+    asked = (
+        "\n" + _FIELDS + "\n".join(f"- {key}: {text}" for key, text in own) + "\n" if own else ""
+    )
     lines = ocr_hint_lines(ocr_lines)
     hints = (
         "\n"
@@ -323,7 +388,7 @@ punctuation; never correct, complete or guess characters you cannot see. Empty s
 there is no tag or it cannot be read.
 {formats}
 {prompt or DEFAULT_PROMPT}
-{hints}
+{asked}{hints}
 ## Answer
 - "terms": only these Darwin Core terms, at most one entry per term: \
 {", ".join(LABEL_TERMS)}.
@@ -331,7 +396,9 @@ there is no tag or it cannot be read.
 - Leave lists empty when nothing applies; never add text outside the JSON object."""
 
 
-def parse_label(text: str, *, provider: str, prompt: str) -> LabelReading:
+def parse_label(
+    text: str, *, provider: str, prompt: str, fields: Iterable[str] = ()
+) -> LabelReading:
     """Validate a provider's JSON answer to label transcription.
 
     Entries with an unknown term, an empty value or an impossible confidence are dropped;
@@ -344,6 +411,9 @@ def parse_label(text: str, *, provider: str, prompt: str) -> LabelReading:
         text: The provider's answer.
         provider: ``provider:model`` that answered.
         prompt: The prompt's name (``darwin-core@4`` or ``custom``).
+        fields: The keys of the app's own fields asked for: an additional field under
+            one of them, whatever its case, takes the key as asked, keeps its most
+            confident entry and comes first in ``additional``.
 
     Raises:
         ProviderError: With reason ``invalid_response`` if the answer is not a JSON object
@@ -369,6 +439,8 @@ def parse_label(text: str, *, provider: str, prompt: str) -> LabelReading:
 
     seen_tag = _compact(tag)
     best: dict[str, LabelValue] = {}
+    asked = {key.casefold(): key for key in fields}
+    own: dict[str, LabelValue] = {}
     additional: list[LabelValue] = []
     entries = [(_value(raw, "term"), True) for raw in terms_raw]
     entries += [(_value(raw, "key"), False) for raw in additional_raw]
@@ -376,7 +448,12 @@ def parse_label(text: str, *, provider: str, prompt: str) -> LabelReading:
         if value is None:
             continue
         if value.name not in LABEL_TERMS:
-            if not is_term:
+            key = asked.get(value.name.casefold())
+            if key is not None:
+                kept_own = own.get(key)
+                if kept_own is None or value.confidence > kept_own.confidence:
+                    own[key] = replace(value, name=key)
+            elif not is_term:
                 additional.append(value)
             continue
         # The tag's own number is never another term (it is reported in "tag").
@@ -397,7 +474,10 @@ def parse_label(text: str, *, provider: str, prompt: str) -> LabelReading:
         prompt=prompt,
         tag=tag.strip(),
         terms=tuple(best[term] for term in LABEL_TERMS if term in best),
-        additional=tuple(additional[:MAX_ADDITIONAL]),
+        additional=(
+            *(own[key] for key in asked.values() if key in own),
+            *additional[:MAX_ADDITIONAL],
+        ),
         raw_text=raw_text.strip()[:MAX_RAW_TEXT_CHARS],
     )
 

@@ -4,7 +4,7 @@ import io
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 from jsonschema import Draft202012Validator
@@ -539,3 +539,52 @@ def test_the_label_provider_may_think_less(monkeypatch: pytest.MonkeyPatch) -> N
         _default_fallback("openai", thinking="minimal")
     with pytest.raises(TagSortError, match="minimal, low, medium or high"):
         _default_fallback("gemini", thinking="none")
+
+
+class RecordingLabelFallback(StubLabelFallback):
+    seen: ClassVar[list[str]] = []
+
+    def answer(self, request: VisionRequest) -> StructuredAnswer:
+        self.seen.append(request.instructions)
+        return super().answer(request)
+
+
+def test_label_fields_are_passed_on_and_bad_ones_refused() -> None:
+    fields = json.dumps([{"key": "trap", "description": "the trap used"}])
+    with label_client(RecordingLabelFallback) as c:
+        ok = c.post(
+            "/v1/label",
+            headers=AUTH,
+            files={"image": ("p.png", png())},
+            data={"profile_name": "lot", "label_fields": fields},
+        )
+        empty = c.post(
+            "/v1/read",
+            headers=AUTH,
+            files={"image": ("p.png", png())},
+            data={"profile_name": "lot", "label": "1", "label_fields": " "},
+        )
+        refused = [
+            c.post(
+                "/v1/read",
+                headers=AUTH,
+                files={"image": ("p.png", png())},
+                data={"profile_name": "lot", "label": "1", "label_fields": bad},
+            )
+            for bad in (
+                "not json",
+                json.dumps({"trap": "x"}),
+                json.dumps([{"key": "trap"}]),
+                json.dumps([{"key": 1, "description": "x"}]),
+                json.dumps([{"key": "trap", "description": "x"}] * 2),
+                json.dumps([{"key": "habitat", "description": "x"}]),
+            )
+        ]
+    assert ok.status_code == 200
+    check({"$ref": "result.v1.json"}, ok.json())
+    assert "- trap: the trap used" in RecordingLabelFallback.seen[0]
+    assert empty.status_code == 200
+    assert "## Fields" not in RecordingLabelFallback.seen[1]
+    for response in refused:
+        assert response.status_code == 400
+        assert response.json()["error"]["code"] == "invalid_request"

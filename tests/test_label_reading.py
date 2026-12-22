@@ -22,9 +22,12 @@ from tagsort.fallback.base import BoxFormat
 from tagsort.fallback.label import (
     DEFAULT_PROMPT,
     LABEL_SCHEMA,
+    MAX_LABEL_FIELDS,
     OCR_HINT_LINES,
     build_label_instructions,
+    check_label_fields,
     ocr_hint_lines,
+    parse_label,
 )
 from tagsort.pipeline.local import LineReading, LocalPipeline, PlainLine
 from tests.helpers import DATA
@@ -250,3 +253,81 @@ def test_hint_lines_are_cleaned_and_bounded() -> None:
     assert kept[0] == ("leg. A. B", 1.0)
     assert len(kept) == OCR_HINT_LINES
     assert build_label_instructions(PROFILE) == build_label_instructions(PROFILE, None, [])
+
+
+FIELDS = {"hostPlant": "the plant the insect was collected on", "trap": "the trap used"}
+
+
+def test_app_fields_are_asked_for_and_come_back_first_under_their_keys(
+    result_validator: Draft202012Validator,
+) -> None:
+    answer = dict(
+        LABEL,
+        additional_fields=[
+            {"key": "order", "value": "Diptera", "raw": "Diptera", "confidence": 0.9},
+            {"key": "HOSTPLANT", "value": "Salix", "raw": "on Salix", "confidence": 0.4},
+            {"key": "hostplant", "value": "Salix alba", "raw": "Salix alba", "confidence": 0.7},
+        ],
+    )
+    provider = Provider(label=json.dumps(answer))
+    result = Reader(PROFILE, backend=provider).read(
+        make_image(100, 50), label=True, label_fields=FIELDS
+    )
+    assert result.label is not None
+    assert [(v.name, v.value) for v in result.label.additional] == [
+        ("hostPlant", "Salix alba"),
+        ("order", "Diptera"),
+    ]
+    result_validator.validate(result.to_dict())
+    instructions = provider.asked[0].instructions
+    assert "## Fields of this collection" in instructions
+    assert "- hostPlant: the plant the insect was collected on" in instructions
+    assert instructions.index("## Fields") < instructions.index("## Answer")
+
+
+def test_app_fields_go_with_an_app_prompt_and_with_label_only_reads() -> None:
+    provider = Provider()
+    Reader(PROFILE, backend=provider).read_label(
+        make_image(100, 50), prompt="Read the collector only.", fields={"trap": "the trap"}
+    )
+    assert "Read the collector only." in provider.asked[0].instructions
+    assert "- trap: the trap" in provider.asked[0].instructions
+
+
+def test_without_fields_the_instructions_do_not_change() -> None:
+    assert build_label_instructions(PROFILE) == build_label_instructions(PROFILE, fields={})
+    assert "## Fields" not in build_label_instructions(PROFILE)
+
+
+def test_app_fields_are_checked_before_anything_is_read() -> None:
+    provider = Provider()
+    reader = Reader(PROFILE, backend=provider)
+    bad: list[tuple[dict[str, str], str]] = [
+        ({"1st": "x"}, "must be a letter"),
+        ({"host plant": "x"}, "must be a letter"),
+        ({"k" * 41: "x"}, "must be a letter"),
+        ({"Habitat": "x"}, "Darwin Core term"),
+        ({"trap": "x", "TRAP": "y"}, "given twice"),
+        ({"trap": "  "}, "no description"),
+        ({"trap": "x" * 301}, "longer than 300"),
+        ({f"f{i}": "x" for i in range(MAX_LABEL_FIELDS + 1)}, "at most 20"),
+    ]
+    for fields, message in bad:
+        with pytest.raises(ValueError, match=message):
+            reader.read(make_image(100, 50), label=True, label_fields=fields)
+        with pytest.raises(ValueError, match=message):
+            reader.read_label(make_image(100, 50), fields=fields)
+    assert provider.asked == []
+
+
+def test_field_descriptions_are_kept_on_one_line() -> None:
+    assert check_label_fields({"trap": " the\n trap  used "}) == (("trap", "the trap used"),)
+
+
+def test_parsing_without_fields_keeps_free_keys_as_they_are() -> None:
+    answer = dict(
+        LABEL,
+        additional_fields=[{"key": "trap", "value": "Malaise", "raw": "", "confidence": 0.5}],
+    )
+    reading = parse_label(json.dumps(answer), provider="fake:1", prompt="darwin-core@4")
+    assert [(v.name, v.value) for v in reading.additional] == [("trap", "Malaise")]

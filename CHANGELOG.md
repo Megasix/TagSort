@@ -16,6 +16,10 @@ separately: a breaking change creates a new major version of the schema.
 
 ### Added
 
+- Label transcription reads the application's own fields besides the Darwin Core terms
+  (`Reader.read(..., label_fields=...)`, `Reader.read_label(..., fields=...)`, the server's
+  `label_fields`): at most 20 keys, each with a one-line description; their values come
+  back first in `additional_fields` under the keys as asked.
 - Label transcription sends the lines the local recognizer read on the photo, with their
   confidence, as unreliable hints the provider uses only to confirm what it sees
   (`Reader(..., label_ocr_hints=True)` by default with a local backend). On 45 real
